@@ -1,0 +1,38 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+
+function run(...args: string[]) {
+  const { status, stdout, stderr } = spawnSync(process.execPath, ['eval/bank-lint.ts', ...args], { encoding: 'utf8' });
+  return { status, stdout, stderr, rows: stdout.trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) };
+}
+
+const ordinary = 'examples/bank/ordinary.json';
+const decoy = 'examples/bank/decoy.json';
+const conflict = 'examples/bank/conflict.json';
+
+test('lint preserves ordering and continues after invalid or unreadable inputs without exposing file paths', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'nori-synthetic-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bad = join(dir, 'synthetic-private-label.json');
+  writeFileSync(bad, '{"synthetic-private-label":');
+  const result = run(ordinary, bad, dir, bad + '.absent', decoy);
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr, '');
+  assert.ok(!result.stdout.includes(dir));
+  assert.ok(!result.stdout.includes('synthetic-private-label'));
+  assert.deepEqual(result.rows.map(r => [r.input, r.error?.code ?? r.valid]), [
+    [1, true], [2, 'invalid_json'], [3, 'regular_file_required'], [4, 'unavailable'], [5, true],
+  ]);
+  assert.ok(result.rows[4].warnings.some((w: {code: string}) => w.code === 'missing_owner'));
+});
+
+test('a partial case is valid data and absent inputs are a usage error', () => {
+  const result = run(ordinary, conflict);
+  assert.equal(result.status, 0);
+  assert.ok(result.rows[1].warnings.some((w: {code: string}) => w.code === 'conflicting_duplicate'));
+  assert.equal(run().status, 2);
+});

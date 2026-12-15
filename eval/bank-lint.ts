@@ -1,0 +1,47 @@
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
+import { byteLimit, preflightBytes, type Preflight } from '../src/bank/contract.ts';
+
+function failure(code: string): Preflight {
+  return { valid: false, error: { code, pointers: [''] } };
+}
+
+// Reject directories, pipes and symlinks. Bound the actual read even if the
+// size changes after opening the file.
+function checkFile(path: string): Preflight {
+  if (!lstatSync(path).isFile()) return failure('regular_file_required');
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile()) return failure('regular_file_required');
+    if (info.size > byteLimit) return failure('file_limit');
+    const buffer = Buffer.alloc(byteLimit + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const read = readSync(fd, buffer, length, buffer.length - length, null);
+      if (read === 0) break;
+      length += read;
+    }
+    return preflightBytes(buffer.subarray(0, length));
+  } finally {
+    closeSync(fd);
+  }
+}
+
+if (import.meta.main) {
+  const files = process.argv.slice(2);
+  if (!files.length || files.some(path => path.startsWith('-'))) {
+    console.error('Usage: node eval/bank-lint.ts packet.json [more.json ...]');
+    process.exitCode = 2;
+  } else {
+    for (const [index, path] of files.entries()) {
+      let result: Preflight;
+      try {
+        result = checkFile(path);
+      } catch {
+        result = failure('unavailable');
+      }
+      console.log(JSON.stringify({ input: index + 1, ...result }));
+      if (!result.valid) process.exitCode = 1;
+    }
+  }
+}
