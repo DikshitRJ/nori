@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { createBankStore, sha } from '../src/bank/store.ts';
 import { filing } from '../src/bank/filing.ts';
 import { verifyFiling } from '../src/bank/verify.ts';
@@ -38,4 +41,27 @@ test('a recomputed report hash cannot legitimize a changed amount or evidence pa
   assert.throws(() => verifyFiling(source, JSON.stringify(data)), /recomputed/);
   data.content.action.id = 'review';
   assert.throws(() => verifyFiling(source, JSON.stringify(data)), /follow-up/);
+});
+
+test('offline filing verifier returns machine readable results without echoing local inputs', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'nori-verify-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { source, artifact } = example('ordinary');
+  const packet = join(dir, 'packet.json');
+  const report = join(dir, 'filing.json');
+  writeFileSync(packet, source);
+  writeFileSync(report, artifact);
+  const run = (...args: string[]) => spawnSync(process.execPath, ['eval/bank-verify.ts', ...args], { encoding: 'utf8' });
+  const result = run(packet, report, sha(artifact));
+  assert.equal(result.status, 0);
+  assert.equal(JSON.parse(result.stdout).anchored, true);
+  assert.equal(JSON.parse(run(packet, report).stdout).anchored, false);
+  assert.equal(run(packet).status, 2);
+  assert.equal(run(packet, report, 'invalid').status, 2);
+  assert.equal(run(packet, report, sha(source)).status, 1);
+  writeFileSync(packet, Buffer.from([0xff]));
+  const rejected = run(packet, report);
+  assert.equal(rejected.status, 1);
+  assert.equal(rejected.stdout, '');
+  assert.ok(!rejected.stderr.includes(dir));
 });
