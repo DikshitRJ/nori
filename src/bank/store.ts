@@ -4,7 +4,7 @@ import { ToolError } from '../tools.js';
 import { parsePacket } from './parse.ts';
 import { append, verifyHistory } from './db-history.ts';
 import { initialize } from './db-schema.ts';
-import { review } from './engine.ts';
+import { assertionFirstReport, review } from './engine.ts';
 import type { Packet, Report, Action } from './types.ts';
 
 type Preview = {
@@ -100,8 +100,11 @@ function snapshot(db: DatabaseSync, handle: string): Snapshot {
   } catch {
     throw new ToolError('Stored packet is invalid.');
   }
-  const report = review(packet);
-  if (JSON.stringify(report) !== row.report) throw new ToolError('Report does not match the input evidence.');
+  let report = review(packet);
+  if (JSON.stringify(report) !== row.report) {
+    report = assertionFirstReport(report);
+    if (JSON.stringify(report) !== row.report) throw new ToolError('Report does not match the input evidence.');
+  }
   if (row.preview !== null && row.denied !== 0 && row.denied !== 1) {
     throw new ToolError('Invalid proposal decision.');
   }

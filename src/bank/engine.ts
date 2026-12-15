@@ -16,15 +16,15 @@ function trace(packet: Packet, credits: Credit[], resolveEvidence?: TraceEvidenc
     (e.transactionId === transactionId || e.senderId === senderId));
   const transfer = {
     transactionId, senderId, date, paise, flagged: packet.flaggedIds.includes(transactionId),
-    creditIds: ids(credits), assertionIds: ids(assertions),
+    // Reserve these positions before resolving links. Approval hashes include
+    // JSON key order and must be identical across the two evidence backends.
+    creditIds: ids(credits), ownerIds: [], relationshipIds: [], assertionIds: ids(assertions),
   };
   if (resolveEvidence) return { ...transfer, ...resolveEvidence(senderId, date) };
   const active = packet.evidence.filter(e => covers(e, date));
   const owners = active.filter((e): e is Extract<Evidence, { type: 'ownership' }> =>
     e.type === 'ownership' && e.senderId === senderId);
-  const base = {
-    ...transfer, ownerIds: ids(owners), relationshipIds: [],
-  };
+  const base = { ...transfer, ownerIds: ids(owners) };
   if (!owners.length) return { ...base, verdict: 'missing_owner' };
   const personId = owners[0].personId;
   if (owners.some(e => e.personId !== personId)) return { ...base, verdict: 'owner_conflict' };
@@ -36,6 +36,16 @@ function trace(packet: Packet, credits: Credit[], resolveEvidence?: TraceEvidenc
   const role = links[0].role;
   if (links.some(e => e.role !== role)) return { ...owned, verdict: 'relationship_conflict' };
   return { ...owned, role, verdict: role === 'other' ? 'other' : 'family' };
+}
+
+// The first public ontology release serialized assertions before dated links.
+// Reconstruct that single historical layout from freshly computed values only.
+export function assertionFirstReport(report: Report): Report {
+  const transfers = report.transfers.map(t => {
+    const { transactionId, senderId, date, paise, flagged, creditIds, assertionIds, ...links } = t;
+    return { transactionId, senderId, date, paise, flagged, creditIds, assertionIds, ...links };
+  });
+  return { ...report, transfers };
 }
 
 function recommendations(packet: Packet, moves: Transfer[], exclusions: Issue[], missing: string[]): Action[] {

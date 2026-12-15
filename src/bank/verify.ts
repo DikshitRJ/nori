@@ -1,5 +1,5 @@
 import { parsePacket } from './parse.ts';
-import { review } from './engine.ts';
+import { assertionFirstReport, review } from './engine.ts';
 import { sha } from './store.ts';
 
 function validId(value: unknown): value is string {
@@ -29,7 +29,12 @@ export function verifyFiling(source: string, artifact: string, expectedHash?: st
   const status = action.id === 'review' ? 'documented' : 'unresolved';
   const content = { digest, caseId: packet.caseId, status, report, action,
     fundsOrigin: 'unverified', alertDisposition: 'open' };
-  const receipt = { applied: true, proposalId: ids.proposalId, digest, reportDigest: sha(JSON.stringify(content)),
+  let reportDigest = sha(JSON.stringify(content));
+  if (reportDigest !== ids.reportDigest) {
+    content.report = assertionFirstReport(report);
+    reportDigest = sha(JSON.stringify(content));
+  }
+  const receipt = { applied: true, proposalId: ids.proposalId, digest, reportDigest,
     status, receiptId: ids.receiptId, reportId: ids.reportId };
   const expected = { format: 'nori.bank.filing.v1', mode: value.mode, currency: 'INR', unit: 'paise', receipt, content };
   // The endpoint emits compact canonical JSON. Exact comparison rejects duplicate
