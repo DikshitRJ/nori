@@ -119,3 +119,18 @@ test('proposal lifetime ends at ten minutes and untrusted prose stays outside mo
   assert.throws(() => store.submit(handle, proposalId), /expired/);
   assert.equal(store.view(handle).receipt.applied, false);
 });
+
+test('the agent cannot downrank a missing flagged transaction behind an ownership gap', t => {
+  const packet = JSON.parse(sample);
+  packet.flaggedIds.push('T5');
+  const db = createBankStore();
+  t.after(() => db.close());
+  const handle = db.load(JSON.stringify(packet));
+  const { call } = bankConnector(db, handle);
+  call('inspect_case');
+  call('inspect_evidence');
+  assert.throws(() => call('preview_report', { actionId: 'missing_owner' }), /first priority/);
+  assert.equal(db.view(handle).preview, null);
+  call('preview_report', { actionId: 'missing_flag' });
+  assert.deepEqual(db.view(handle).preview?.action.sources, ['/flaggedIds/4']);
+});

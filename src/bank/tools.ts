@@ -103,7 +103,12 @@ export function bankConnector(store: BankStore, handle: string) {
         return inspectEvidence(s);
       }
       if (!traced) throw new ToolError('Inspect the evidence first.');
-      if (name === 'preview_report') return { ...store.preview(handle, String(value)), ...figures(s) };
+      if (name === 'preview_report') {
+        if (s.report.actions[0]?.id !== value) {
+          throw new ToolError('Use the first priority returned by inspect_evidence. No proposal prepared.');
+        }
+        return { ...store.preview(handle, String(value)), ...figures(s) };
+      }
       if (name === 'submit_case_report') return store.submit(handle, String(value));
       throw new ToolError('Unknown bank tool.');
     },
