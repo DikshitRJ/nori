@@ -439,6 +439,12 @@ export function senderPanel({analysis:{senders,collisions}}) {
       ${attribution(t)}
       <p>Documented owners on one or more dates · ${t.personIds.join(', ') || 'None'}</p>
       ${refs(t.sources)}
+      ${t.owners?.length ? html`<details>
+        <summary>Ownership by booking date</summary>
+        <small>Only bookings with one documented owner appear below. Other dates remain unverified.</small>
+        ${t.owners.map(owner=>html`<p><b>${owner.personId} · ${money(owner.paise)}</b></p>
+          <small>${owner.dates.join(', ')}</small>${refs(owner.sources)}`)}
+      </details>`:''}
     </section>`)}`
 }
 

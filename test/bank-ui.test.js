@@ -169,3 +169,13 @@ test('the sender view separates display name collisions and escapes customer tex
   assert.match(markup,/AC2 · ₹40,000.00[\s\S]*?25.00%/)
   assert.match(markup,/one or more dates · None/)
 })
+
+test('dated owner drilldown omits disputed bookings from both owner amounts', () => {
+  const packet = sample()
+  packet.evidence[0].to = '2026-12-10'
+  packet.evidence.push({...packet.evidence[0], rowId:'O2', personId:'P2', from:'2026-12-10', to:'2026-12-15'})
+  const markup = senderPanel(snapshot(packet)).value
+  assert.match(markup,/P1 · ₹80,000.00/)
+  assert.match(markup,/P2 · ₹40,000.00/)
+  assert.doesNotMatch(markup,/2026-12-10/)
+})
