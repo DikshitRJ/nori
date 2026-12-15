@@ -36,6 +36,12 @@ export function bankTrace(events, s) {
   if (pause.tool_calls[0].source_event_id !== undefined &&
       pause.tool_calls[0].source_event_id !== request.id) return pending;
   if (pause.thread_id !== request.thread_id || vote.thread_id !== request.thread_id) return pending;
+  // The live write arrives before its tool response. Anything following the
+  // vote must be the optional single receipt read for this proposal.
+  if (calls.length > 5 || calls.some(c => events[c.pos].thread_id !== request.thread_id)) return pending;
+  if (calls[4] && (calls[4].pos <= events.indexOf(vote) ||
+      calls[4].function?.name !== 'read_receipt' || !same(parse(calls[4].function.arguments), {}))) return pending;
+  if (responses.has(write.id) && events.indexOf(responses.get(write.id)) <= events.indexOf(vote)) return pending;
   const reply = call => {
     const answer = responses.get(call.id);
     return events.indexOf(answer) > call.pos ? answer : undefined;
@@ -47,6 +53,7 @@ export function bankTrace(events, s) {
     fundsOrigin: 'unverified', alert: 'open' };
   if (submit !== write || calls.some(c => c.tool_info?.server_name !== s.serverName) ||
     ledger.function?.name !== 'inspect_case' || evidence.function?.name !== 'inspect_evidence' ||
+    !same(parse(ledger.function.arguments), {}) || !same(parse(evidence.function.arguments), {}) ||
     plan.function?.name !== 'preview_report' || !matches(ledger, inspectCase(s)) ||
     !matches(evidence, inspectEvidence(s)) || !matches(plan, preview) ||
     !same(parse(plan.function.arguments), { actionId: s.preview.action.id }) ||
