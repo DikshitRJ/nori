@@ -74,6 +74,16 @@ test('trace binds exact evidence, proposal, connector, native vote and readback'
   emptyId[0].tool_calls[0].id = emptyId[1].tool_call_id = '';
   assert.equal(bankTrace(emptyId, snapshot).decision, null);
   const vote = events.find(e => e.type === 'user.tool_approval');
+  const pause = events.find(e => e.type === 'tool.approval_required');
+  assert.equal(bankTrace([vote, ...events], snapshot).decision, null);
+  assert.equal(bankTrace([...events, pause], snapshot).decision, null);
+  for (const replacement of [
+    { ...pause, thread_id: 'other' },
+    { ...pause, tool_calls: [...pause.tool_calls, { id: 'extra' }] },
+    { ...pause, tool_calls: [{ ...pause.tool_calls[0], source_event_id: 'earlier' }] },
+  ]) {
+    assert.equal(bankTrace(events.map(e => e === pause ? replacement : e), snapshot).decision, null);
+  }
   assert.equal(bankTrace([...events, vote], snapshot).decision, null);
   vote.tool_call_id = 'unrelated';
   assert.equal(bankTrace(events, snapshot).decision, null);

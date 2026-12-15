@@ -23,11 +23,19 @@ export function bankTrace(events, s) {
   const [write] = writeCalls;
   if (!s.preview || writeCalls.length !== 1 || !s.serverName || write.tool_info?.server_name !== s.serverName ||
       !same(parse(write.function.arguments), { proposalId: s.preview.proposalId })) return pending;
-  const pause = events.findIndex((e, i) => i > write.pos && e.type === 'tool.approval_required' &&
-    e.tool_calls?.some(t => t.id === write.id));
-  const votes = events.filter((e, i) => i > pause && e.type === 'user.tool_approval' && e.tool_call_id === write.id);
-  const decision = votes[0]?.approval?.status;
-  if (pause < 0 || votes.length !== 1 || !['allow', 'deny'].includes(decision)) return pending;
+  const pauses = events.filter(e => e.type === 'tool.approval_required');
+  const votes = events.filter(e => e.type === 'user.tool_approval');
+  if (pauses.length !== 1 || votes.length !== 1) return pending;
+  const [pause] = pauses;
+  const [vote] = votes;
+  const decision = vote.approval?.status;
+  if (events.indexOf(pause) <= write.pos || events.indexOf(vote) <= events.indexOf(pause) ||
+      pause.tool_calls?.length !== 1 || pause.tool_calls[0]?.id !== write.id ||
+      vote.tool_call_id !== write.id || !['allow', 'deny'].includes(decision)) return pending;
+  const request = events[write.pos];
+  if (pause.tool_calls[0].source_event_id !== undefined &&
+      pause.tool_calls[0].source_event_id !== request.id) return pending;
+  if (pause.thread_id !== request.thread_id || vote.thread_id !== request.thread_id) return pending;
   const reply = call => {
     const answer = responses.get(call.id);
     return events.indexOf(answer) > call.pos ? answer : undefined;
@@ -46,14 +54,14 @@ export function bankTrace(events, s) {
     events.indexOf(reply(plan)) >= write.pos) {
     return { decision: null, verification: 'Evidence and preview sequence unconfirmed' };
   }
-  if (calls.length !== 5 || read.function?.name !== 'read_receipt' || read.pos <= events.indexOf(votes[0]) ||
+  if (calls.length !== 5 || read.function?.name !== 'read_receipt' || read.pos <= events.indexOf(vote) ||
     !matches(read, { ...s.receipt, reviewText: reviewText(s) })) {
     return { decision, verification: 'Receipt readback unconfirmed' };
   }
   if (decision === 'deny' && !s.receipt.applied) return { decision, verification: 'Native denial, no filing' };
   const applied = events.indexOf(reply(write));
   if (decision !== 'allow' || !s.receipt.applied || !matches(write, s.receipt) ||
-      applied <= events.indexOf(votes[0]) || applied >= read.pos ||
+      applied <= events.indexOf(vote) || applied >= read.pos ||
       s.receipt.proposalId !== s.preview.proposalId || s.receipt.reportDigest !== s.preview.reportDigest) {
     return { decision, verification: 'Filing unconfirmed' };
   }
