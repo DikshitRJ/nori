@@ -8,6 +8,8 @@ Nori helps a bank analyst review an existing alert about incoming transfers. It 
 
 ## Run the live demo
 
+[Finale runbook, brief and slides](docs/finale/runbook.md)
+
 Use Node.js 24.19 or later in the 24.x line, npm, Python 3.11+ on PATH as `python3` and a running [Ollama](https://ollama.com/) service. The tested setup used Ollama 0.34.2 on Apple silicon. Allow space and memory for the 9B local model. Installation requires internet access.
 
 ```sh
