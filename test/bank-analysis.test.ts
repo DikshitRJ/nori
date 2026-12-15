@@ -93,3 +93,16 @@ test('one-paisa differences survive large sender sums and the public result stay
   assert.deepEqual(a.senders.map(s => [s.ledgerPaise, s.shareBps]), [[990_000_000_000, 10000], [1, 0]]);
   assert.deepEqual(JSON.parse(JSON.stringify(a)), a);
 });
+
+test('daily activity uses booking dates, suppresses empty days and carries gross credits forward', () => {
+  const extra = { ...c2, rowId: 'C3', transactionId: 'T3', date: span.from, paise: 12 };
+  const a = run({ credits: [c2, c1, extra, { ...c1, rowId: 'C4' }] });
+  assert.deepEqual(a.days, [
+    { date: span.from, count: 2, ledgerPaise: 113, familyPaise: 101, unattributedPaise: 12,
+      sources: ['C1', 'C3', 'C4', 'O', 'R'], flaggedPaise: 101, cumulativePaise: 113 },
+    { date: span.to, count: 1, ledgerPaise: 9, familyPaise: 0, unattributedPaise: 9,
+      sources: ['C2'], flaggedPaise: 0, cumulativePaise: 122 },
+  ]);
+  const conflict = run({ credits: [c1, c2, { ...c2, rowId: 'C5', paise: 8 }] });
+  assert.deepEqual(conflict.days.map(d => d.date), [span.from]);
+});

@@ -91,6 +91,20 @@ function senderExposure({ transfers, ledgerPaise }: Report) {
     .sort((a, b) => b.ledgerPaise - a.ledgerPaise || compare(a.senderId, b.senderId));
 }
 
+function dailyActivity(transfers: Transfer[]) {
+  // Never fill absent days with zero. A file with only flagged entries need
+  // not represent all activity in the account during the review period.
+  const dates = Map.groupBy(transfers, t => t.date);
+  let cumulativePaise = 0;
+  return [...dates.keys()].sort().map(date => {
+    const rows = dates.get(date)!;
+    const day = totals(rows);
+    const flaggedPaise = rows.reduce((n, t) => n + (t.flagged ? t.paise : 0), 0);
+    cumulativePaise += day.ledgerPaise;
+    return { date, ...day, flaggedPaise, cumulativePaise };
+  });
+}
+
 // Analytics project the validated case report. They never reclassify a transfer.
 export function analyze(packet: Packet, report: Report) {
   const { transfers } = report;
@@ -101,5 +115,5 @@ export function analyze(packet: Packet, report: Report) {
       throw new Error('Alert totals do not reconcile with the ledger.');
     }
   }
-  return { flagged, unflagged, senders: senderExposure(report), checks: rowControls(packet, report), flags: flagCoverage(packet, report) };
+  return { flagged, unflagged, days: dailyActivity(transfers), senders: senderExposure(report), checks: rowControls(packet, report), flags: flagCoverage(packet, report) };
 }
