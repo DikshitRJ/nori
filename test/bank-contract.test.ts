@@ -116,3 +116,20 @@ test('conflict diagnostics retain the conflicting records and deduplicate shared
     '/credits/1', '/evidence/0', '/evidence/1', '/evidence/3', '/credits/2',
   ]);
 });
+
+test('coverage diagnostics flag unused evidence and same-name accounts without disclosing names', () => {
+  const packet = ordinary();
+  packet.credits[3].senderId = 'UNLINKED';
+  packet.evidence.push(
+    { ...packet.evidence[1], rowId: 'R2', recipientPersonId: 'UNRELATED' },
+    { ...packet.evidence[0], rowId: 'O2', senderId: 'UNLINKED', to: packet.from },
+    { ...packet.evidence[0], rowId: 'O3', senderId: 'ABSENT' },
+  );
+  assert.deepEqual(findings(packet), {
+    same_display_name: ['/credits/0', '/credits/1', '/credits/2', '/credits/3'],
+    missing_owner: ['/credits/3'],
+    unused_expired: ['/evidence/3'],
+    unused_no_sender: ['/evidence/4'],
+    unused_other_recipient: ['/evidence/2'],
+  });
+});

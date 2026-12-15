@@ -1,4 +1,5 @@
 import { parseSource } from '../vendor/source-map.js';
+import { analyze } from './analysis.ts';
 import { review } from './engine.ts';
 import type { Packet } from './types.ts';
 import { parsePacket } from './parse.ts';
@@ -108,6 +109,9 @@ function warnings(packet: Packet) {
       if (row.assertionIds.length) add('unsupported_assertion', [...row.creditIds, ...row.assertionIds]);
     }
   }
+  const { coverage, collisions } = analyze(packet, report);
+  for (const unused of coverage) add('unused_' + unused.reason, [unused.rowId]);
+  for (const collision of collisions) add('same_display_name', collision.sources);
   return [...findings].map(([code, paths]) => ({ code, pointers: [...paths] }));
 }
 
