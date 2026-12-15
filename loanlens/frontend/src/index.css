@@ -1,0 +1,73 @@
+:root {
+  color-scheme: light;
+  --bg:#f4f6f3; --ink:#172f2c; --deep:#102f2b; --accent:#12654c;
+  --muted:#566b67; --line:#dce4df; --mint:#93efb9; --amber:#863c0d;
+  font: 15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
+  color:var(--ink); background:var(--bg); font-variant-numeric:tabular-nums;
+}
+* { box-sizing:border-box }
+body,h1,h2,h3,p { margin:0 }
+button,textarea { font:inherit; color:inherit }
+button,summary { cursor:pointer }
+button { display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:10px 16px; min-height:42px; border:1px solid #b7c8bf; border-radius:9px; background:white; font-weight:600; font-size:.91rem }
+button:disabled { cursor:progress; opacity:.65 }
+button:hover:enabled { background:#edf5f0; border-color:var(--accent) }
+button.primary { background:var(--accent); color:white; border-color:var(--accent) }
+button.primary:hover:enabled { background:var(--deep) }
+:focus-visible { outline:3px solid #1b67d4; outline-offset:3px }
+.skip { position:fixed; left:1rem; top:-5rem; background:white; padding:.75rem }
+.skip:focus-visible { top:.5rem; z-index:2 }
+.skip:not(:focus-visible) { clip-path:inset(100%) }
+.wrap { max-width:1256px; padding:0 clamp(16px,4vw,52px); margin:auto }
+header { background:var(--deep); color:white }
+.header-inner,.intro,.between,.actions,.brand,.mode,.switch { display:flex; align-items:center; gap:12px }
+.header-inner,.intro,.between { justify-content:space-between }
+.header-inner { min-height:72px }
+.brand { font-size:1.4rem; font-weight:720; letter-spacing:-.9px }
+.mode { color:#d7e8df; font-size:.85rem; gap:8px; text-align:right }
+.mode::before { content:""; width:7px; height:7px; background:var(--mint); border-radius:50% }
+.intro { margin:36px 0 22px; align-items:flex-end; flex-wrap:wrap }
+.kicker { text-transform:uppercase; color:var(--accent); letter-spacing:.12em; font-size:.72rem; font-weight:700 }
+h1 { font-size:clamp(1.85rem,3.6vw,2.65rem); letter-spacing:-.05em; line-height:1.15; margin-top:6px }
+h2 { font-size:1.18rem; letter-spacing:-.03em }
+h3 { font-size:1rem }
+.switch { gap:2px; padding:4px; background:#e3eae5; border-radius:11px }
+.switch button { border:0; background:none; color:var(--muted); min-height:36px; padding:6px 19px; border-radius:8px }
+.switch button[aria-pressed=true] { background:white; color:var(--ink); box-shadow:0 1px 4px #153a2920 }
+.muted,footer { font-size:.88rem; color:var(--muted) }
+footer { margin:32px 0; padding-top:16px; border-top:1px solid var(--line) }
+.card { background:white; border:1px solid var(--line); border-radius:16px; min-width:0; overflow:hidden; box-shadow:0 2px 4px #18312303 }
+.pad { padding:22px }
+.grid { display:grid; grid-template-columns:minmax(0,1.9fr) minmax(320px,1fr); gap:20px; align-items:start }
+.stack { display:grid; min-width:0; gap:18px }
+.actions,.between { flex-wrap:wrap }
+#workspace { outline:none }
+#message:not(:empty) { margin:14px 0; font-weight:600 }
+a { color:var(--accent); font-weight:600 }
+.brand a { font-size:.9rem; font-weight:500; letter-spacing:0; color:var(--mint); padding-left:14px; border-left:1px solid #61837c }
+button[aria-pressed=true] { background:#e4f5ec; color:#12563f; border-color:#438a72 }
+small { color:var(--muted) }
+.grid { grid-template-columns:minmax(0,1.45fr) minmax(355px,1fr) }
+.error { background:#fff0dc; color:#783314; padding:18px; margin-bottom:16px; border-radius:12px }
+main, pre, .field, .between > * { overflow-wrap:anywhere; min-width:0 }
+input,textarea { font:inherit; border:1px solid #bbcfc7; width:100%; padding:12px 14px; border-radius:10px; background:#f7faf9; color:inherit }
+textarea { font:13px/1.6 ui-monospace,Menlo,monospace; height:clamp(360px,58vh,565px); resize:vertical }
+.ok,.hold { background:#e2f6eb; color:#116148; padding:3px 8px; border-radius:6px; font-size:.8rem; font-weight:600 }
+.hold { background:#fff0dc; color:var(--amber) }
+@media(max-width:900px) {
+ .grid { grid-template-columns:minmax(0,1fr) }
+ .editor aside { display:contents }
+ .editor aside > :first-child { grid-row:1 }
+ textarea { height:255px }
+}
+@media(max-width:560px) {
+ .pad,.upload-card { padding:16px }
+ .intro { margin:20px 0 }
+ .header-inner { min-height:60px }
+ .mode { font-size:.72rem; max-width:117px }
+ .brand { font-size:1.1rem; gap:8px }
+ .brand a { font-size:.8rem; padding-left:7px }
+ .stack,.grid { gap:12px }
+ .switch { width:100% }
+ .switch button { flex:1 }
+}

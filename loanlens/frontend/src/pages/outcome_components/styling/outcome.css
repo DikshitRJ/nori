@@ -1,0 +1,26 @@
+.banner { background:var(--deep); color:white }
+.banner h2 { font-size:1.65rem; line-height:1.2; margin:6px 0 }
+.banner .kicker { color:var(--mint) }
+.banner p { color:#cde2da }
+.issue { padding:14px; border-radius:10px; background:#fff6e8 }
+.issue h3 { color:#773716; margin-bottom:4px }
+.docs { display:grid; grid-template-columns:1fr 1fr; gap:6px }
+.docs button { padding:8px; font-size:.82rem; flex-wrap:wrap; gap:3px }
+.field { border-top:1px solid var(--line); padding-block:12px }
+.field strong { font-size:1.08rem; color:var(--accent) }
+.citations:empty { display:none }
+.citations { display:flex; gap:4px; flex-wrap:wrap; margin-top:8px; max-height:22rem; overflow:auto; padding:4px }
+details { overflow-wrap:anywhere; min-width:0; font-size:.9rem }
+summary { color:var(--accent); font-weight:600 }
+.citations details { background:#eaf3ee; border-radius:6px; padding:5px 9px }
+.citations details[open] { width:100% }
+.citations summary { font: .76rem/1.5 ui-monospace,Menlo,monospace }
+pre { white-space:pre-wrap; font-size:.84rem; margin:8px 0 0; background:#f6f8f6; color:#18332c; padding:12px; border-radius:6px; max-height:17rem; overflow:auto }
+@media(max-width:900px) {
+  .outcome > .stack { display:contents }
+  .outcome > div > section:first-child { grid-row:1 }
+  .outcome > aside > section { grid-row:2 }
+  .outcome > div > section:last-child { grid-row:3 }
+}
+.ids { display:grid; gap:4px }
+.ids code { font-size:.82rem; color:var(--ink) }

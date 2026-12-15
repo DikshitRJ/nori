@@ -1,0 +1,30 @@
+.upload-dropzone {
+  width: 100%;
+  min-height: 94px;
+  border: 1px dashed #72a48e;
+  border-radius: 14px;
+  background: #f1faf4;;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 1.25rem;
+  cursor: pointer;
+  transition: border-color 0.3s ease, transform 0.3s ease, box-shadow 0.3s ease;
+}
+.upload-card { border:1px solid var(--line); border-radius:16px; background:white; padding:22px }
+.upload-card h2 { margin:0 }
+.upload-input { position:absolute; width:1px; height:1px; clip-path:inset(100%) }
+.upload-dropzone:hover,.upload-dropzone:focus-within { outline:2px solid var(--accent); outline-offset:1px }
+.samples { display:grid; gap:6px; grid-template-columns:repeat(3,minmax(0,1fr)) }
+.samples button { text-transform:capitalize; padding:6px; font-size:.86rem }
+.file { padding:9px 0; border-top:1px solid var(--line); font-size:.9rem }
+.file:first-of-type { margin-top:12px }
+.upload-card .between + .file { margin-top:6px }
+.upload-card p { margin-top:10px }
+@media(max-width:560px) {
+ .upload-card { padding:16px }
+ .upload-dropzone { padding:10px; min-height:60px }
+ .samples button { font-size:.77rem }
+}
