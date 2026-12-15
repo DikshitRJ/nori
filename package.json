@@ -4,6 +4,12 @@
   "description": "Reconcile synthetic registration claims against direct bank credits.",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
-  "scripts": { "test": "node --test", "start": "node src/server.js" }
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test",
+    "start": "node src/server.js",
+    "score": "node eval/score.js"
+  }
 }
