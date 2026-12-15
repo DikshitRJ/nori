@@ -39,13 +39,18 @@ const parse = raw => { try { return JSON.parse(raw) } catch { return null } }
 const limit = 128 * 1024
 
 async function request(url, body, text = false, requestKey) {
-  const response = await fetch(url, body === undefined ? {} : {
-    method:'POST', body,
-    headers:{'Content-Type':'application/json', ...requestKey ? {'Idempotency-Key':requestKey} : {}}
+  const response = await fetch(url, {
+    signal:AbortSignal.timeout(requestKey ? 150000 : 30000),
+    ...(body === undefined ? {} : {
+      method:'POST', body,
+      headers:{'Content-Type':'application/json', ...(requestKey ? {'Idempotency-Key':requestKey} : {})}
+    })
   })
   if (!response.ok) {
     const detail = await response.json().catch(() => null)
-    throw new Error(detail?.error || 'The local service could not complete this request.')
+    const error = new Error(detail?.error || 'The local service could not complete this request.')
+    error.status = response.status
+    throw error
   }
   return text ? response.text() : response.json()
 }
@@ -94,9 +99,14 @@ function readFile(c, file) {
 // client key in this tab until acknowledgement or an explicit draft replacement.
 export async function submitDraft(c) {
   c.requestKey ??= crypto.randomUUID()
-  const data = await request('/api/bank',c.draft,false,c.requestKey)
-  c.requestKey = null
-  return data
+  try {
+    const data = await request('/api/bank',c.draft,false,c.requestKey)
+    c.requestKey = null
+    return data
+  } catch (error) {
+    if ([400,413,415,422].includes(error.status)) c.requestKey = null
+    throw error
+  }
 }
 
 function run(c) {
@@ -223,7 +233,7 @@ function intake(c) {
       </button>
       <input type="file" accept=".json,application/json" hidden>
       ${c.previous ? action('previous','Return to previous report','text') : ''}
-      ${c.requestKey ? html`<small class="warn">No acknowledgement. Retry the unchanged draft with the same request key. Replacing the draft starts a separate case.</small>` : ''}
+      ${c.requestKey ? html`<small class="warn">Review unconfirmed. Retrying this draft keeps the same request key. Replacing the draft starts a separate case.</small>` : ''}
       ${action('run',c.requestKey?'Retry case '+c.slot:'Run case '+c.slot+'  →','primary run')}
     </div>`
 }

@@ -227,3 +227,20 @@ test('unchanged submission retries retain an opaque key until acceptance or repl
   await assert.rejects(submitDraft(panel))
   assert.notEqual(keys[3],keys[2])
 })
+
+test('validation failures prompt an edit while a lost server response permits keyed recovery', async t => {
+  let status = 400
+  let signal
+  t.mock.method(globalThis,'fetch',async (path,options)=>{
+    signal = options.signal
+    return Response.json({error:'Request failed'},{status})
+  })
+  const panel = {}
+  setDraft(panel,'{}','draft')
+  await assert.rejects(submitDraft(panel),/Request failed/)
+  assert.equal(panel.requestKey,null)
+  assert.ok(signal instanceof AbortSignal)
+  status = 503
+  await assert.rejects(submitDraft(panel),/Request failed/)
+  assert.ok(panel.requestKey)
+})
