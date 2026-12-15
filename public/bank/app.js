@@ -12,7 +12,7 @@ function html(parts, ...args) {
   return new Markup(parts.reduce((out, part, i) => out + part + escape(args[i]), ''))
 }
 
-const $ = selector => document.querySelector(selector)
+const $ = selector => globalThis.document?.querySelector(selector)
 const inspector = $('#inspector')
 const choices = { ordinary:'Ordinary', decoy:'Same name', conflict:'Conflicting rows' }
 const verdicts = {
@@ -332,7 +332,12 @@ function outcome(c) {
     ${controls(c)}`
 }
 
-function lines({packet,report}) {
+// Compare the effective source fields, independently of array and JSON key order.
+// Only rows attached to this transaction participate in its change indicator.
+const recordKey = row => JSON.stringify(Object.keys(row).sort().map(k => [k,row[k]]))
+
+export function lines({packet,report}) {
+  const evidence = new Map(packet.evidence.map(row=>[row.rowId, recordKey(row)]))
   const groups = new Map()
   for(const row of packet.credits) {
     if (!groups.has(row.transactionId)) groups.set(row.transactionId,[])
@@ -344,8 +349,9 @@ function lines({packet,report}) {
     const senders = unique(rows.map(r=>r.senderId)).sort()
     const names = unique(rows.map(r=>r.displayName).filter(Boolean)).sort()
     const state = t ? verdicts[t.verdict] : rows.length ? 'Excluded' : 'Absent'
-    const keys = rows.map(row=>[row.senderId,row.recipientId,row.date,row.paise,row.displayName]).sort()
-    const sig = JSON.stringify([keys,state,t?.role,t?.personId,packet.flaggedIds.includes(id),
+    const keys = rows.map(recordKey).sort()
+    const links = t ? [...t.ownerIds,...t.relationshipIds,...t.assertionIds].map(key=>evidence.get(key)).sort() : []
+    const sig = JSON.stringify([keys,links,state,t?.role,t?.personId,packet.flaggedIds.includes(id),
       report.exclusions.filter(e=>e.transactionId===id).map(e=>e.reason).sort()])
     return [id,{rows,t,senders,names,state,sig}]
   }))
@@ -384,7 +390,7 @@ function compare() {
           <tr><th>${label}</th><td>${money(a[key])}</td><td>${money(b[key])}</td></tr>`)}</tbody>
       </table>
       <p>Compared by transaction ID only. Shared IDs do not establish that two cases describe the same payment.${a.partial||b.partial?' At least one counted total is partial.':''}</p>
-      ${list.length?list.slice(0,2):html`<p>Counted fields and relationship results show no differences.</p>`}
+      ${list.length?list.slice(0,2):html`<p>No differences in credit rows, flags or linked evidence.</p>`}
       ${list.length>2?html`<details><summary>Other differences</summary>${list.slice(2)}</details>`:''}
     </section>`.value
 }
@@ -408,7 +414,6 @@ function open(title, content) {
   inspector.showModal()
   inspector.scrollTop = 0
 }
-$('#close').onclick = () => inspector.close()
 
 function inspectMath(c) {
   const report = c.data.report
@@ -441,7 +446,7 @@ function edit(c) {
   }
 }
 
-$('#comparison').addEventListener('click',e=>{
+function comparePair(e) {
   const target = e.target.closest('[data-pair]')
   if (!target) return
   const id = target.dataset.pair
@@ -451,9 +456,9 @@ $('#comparison').addEventListener('click',e=>{
       ${line?.t ? trace(data,line.t):html`<p>${line?.state || 'No row'}</p>`}
       ${line?.rows.filter(r=>!line.t?.creditIds.includes(r.rowId)).map(row=>sourceRecord(data,row.rowId))}</div>`
   })}</div>`)
-})
+}
 
-for (const c of cases) {
+function setup(c) {
   c.el.tabIndex = -1
   c.el.addEventListener('change', e=>{
     if (e.target.files?.length) readFile(c,e.target.files[0])
@@ -511,5 +516,10 @@ for (const c of cases) {
   })
   sample(c,c.sample)
 }
-request('/api/mode').then(({live})=>modeLabel(live))
-  .catch(()=>{ $('#mode').textContent='Mode unavailable' })
+if (inspector) {
+  $('#close').onclick = () => inspector.close()
+  $('#comparison').addEventListener('click',comparePair)
+  cases.forEach(setup)
+  request('/api/mode').then(({live})=>modeLabel(live))
+    .catch(()=>{ $('#mode').textContent='Mode unavailable' })
+}

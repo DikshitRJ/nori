@@ -1,0 +1,44 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {lines} from '../public/bank/app.js'
+import {parsePacket} from '../src/bank/parse.ts'
+import {review} from '../src/bank/engine.ts'
+
+function sample(name = 'ordinary') {
+  const url = new URL('../examples/bank/'+name+'.json',import.meta.url)
+  return parsePacket(readFileSync(url,'utf8'))
+}
+
+function changes(a,b) {
+  const [left,right] = [a,b].map(packet => lines({ packet, report:review(packet) }))
+  return [...new Set([...left.keys(), ...right.keys()])].filter(id => left.get(id)?.sig !== right.get(id)?.sig)
+}
+
+test('the desk highlights changed source fields even if attribution and amount are constant', () => {
+  const original = sample()
+  const edited = sample()
+  edited.evidence.push({type:'assertion', rowId:'A1', transactionId:'T4', claim:'support',
+    from:edited.from, to:edited.to})
+  assert.deepEqual(changes(original,edited), ['T4'])
+  const changed = structuredClone(edited)
+  changed.evidence.at(-1).claim = 'refund'
+  assert.deepEqual(changes(edited,changed), ['T4'])
+  const renamed = sample()
+  renamed.credits[0].rowId = 'C0'
+  assert.deepEqual(changes(original,renamed), ['T1'])
+})
+
+test('bank comparison ignores record ordering and tracks removal and flag changes', () => {
+  const original = sample()
+  const reordered = sample()
+  reordered.credits.reverse()
+  reordered.evidence.reverse()
+  reordered.flaggedIds.reverse()
+  reordered.credits[1] = Object.fromEntries(Object.entries(reordered.credits[1]).reverse())
+  assert.deepEqual(changes(original,reordered), [])
+  reordered.flaggedIds.shift()
+  assert.deepEqual(changes(original,reordered), ['T4'])
+  reordered.credits.shift()
+  assert.deepEqual(changes(original,reordered), ['T4'])
+})
