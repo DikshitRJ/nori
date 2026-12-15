@@ -51,3 +51,29 @@ textarea { display:block; resize:vertical; tab-size:2; font:13px/1.6 ui-monospac
 .sample { text-align:left; width:100%; justify-content:space-between; border-color:var(--line); padding:11px 14px }
 .sample small { display:block; color:var(--muted); font-size:.8rem; font-weight:400 }
 h3 + p { margin-top:6px }
+.summary { display:grid; grid-template-columns:1fr 1fr .8fr; padding:23px 0; background:var(--deep); color:white }
+.summary > div { padding:0 clamp(17px,3vw,35px); min-width:0 }
+.summary > div + div { border-left:1px solid #ffffff30 }
+.summary h3 { font-size:.87rem; color:#d6e9e2; font-weight:500 }
+.summary strong { display:block; font-size:clamp(1.45rem,3vw,2.3rem); line-height:1.25; margin:6px 0; letter-spacing:-.04em; overflow-wrap:anywhere }
+.summary > div:first-child strong { color:var(--mint) }
+.formula,code { font: .79rem/1.6 ui-monospace,Menlo,Consolas,monospace; overflow-wrap:anywhere }
+.formula { color:#bbd3ca }
+.head,.claim summary { display:grid; grid-template-columns:1.1fr 1fr .95fr 1.15fr 10px; align-items:center; gap:10px; padding:14px 22px; border-top:1px solid var(--line); overflow-wrap:anywhere }
+.head { background:#f8faf8; color:var(--muted); font-size:.78rem; font-weight:600; padding-block:10px }
+.identity { display:flex; gap:9px; flex-wrap:wrap }
+.claim-amount { font-weight:600 }
+.flag { width:fit-content; font-size:.78rem; line-height:1.3; padding:5px 9px; border-radius:7px; color:var(--amber); background:#fff0dc; font-weight:600 }
+.ok { background:#e2f6eb; color:var(--accent) }
+summary::-webkit-details-marker { display:none }
+summary:hover { background:#f8faf8 }
+summary:focus-visible { outline-offset:-4px }
+summary::after { content:""; box-sizing:border-box; width:7px; height:7px; border:solid var(--muted); border-width:0 1.6px 1.6px 0; transform:rotate(45deg) }
+details[open] > summary::after { transform:rotate(225deg) }
+.proof { background:#f4f8f5; margin:0 16px 16px; padding:13px 16px; font-size:.89rem; border-radius:10px }
+.proof p { padding-bottom:8px; overflow-wrap:anywhere }
+.proof .delta { border-top:1px solid var(--line); padding:8px 0 0; margin-top:6px; font-weight:600; color:var(--amber) }
+.source { display:grid; grid-template-columns:1fr 1fr 1.12fr auto; gap:8px; padding:5px 0; font-size:.83rem; overflow-wrap:anywhere; align-items:center }
+.statement summary { list-style:none; display:flex; align-items:center; justify-content:space-between; padding:18px 22px; font-size:1.1rem; font-weight:600; letter-spacing:-.03em }
+.statement-body { padding:0 22px 14px }
+.statement-row { padding:10px 0; margin-top:8px; border-top:1px solid var(--line); overflow-wrap:anywhere }
