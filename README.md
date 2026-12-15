@@ -1,0 +1,43 @@
+# Nori · CreditMatch
+
+A campus treasurer has a list of registration claims and one account’s direct credits. CreditMatch answers three questions. Which registrations have unique bank evidence? Which need investigation? How much incoming money remains unassigned?
+
+One TrueForge agent uses six MCP tools. The matching engine accounts for every paise. The agent reviews exceptions and proposes a verified-only mock register update. TrueForge must pause for a human decision before that tool runs. **Synthetic data only. Nothing here transfers funds, contacts a registrant or connects to a bank.**
+
+## Run the live demo
+
+Use Node.js 24.19 or later in the 24.x line, npm and a running [Ollama](https://ollama.com/) service. The tested system used Ollama 0.34.2 on Apple silicon. Allow space and memory for the 9B local model. Download and rehearse before the event. Internet access is needed for installation.
+
+```sh
+git clone https://github.com/rizamohamedt/nori.git
+cd nori
+ollama pull qwen3.5:9b
+npm run setup:forge
+npm test
+npm run score
+npm run live
+```
+
+Open [the live desk](http://127.0.0.1:4281). Wait for the terminal to confirm native approval. Keep the terminal open. No key or environment file is required. Use a dedicated local account on a trusted laptop. Ports 4281 and 18891 must be free. Ollama listens on 11434.
+
+1. Load one synthetic JSON file into Case A and press **Run in TrueForge**. Repeat immediately for Case B. Each submission gets a separate session with the same [instruction](src/workflow.js) and its own case ID.
+2. Use **View session** on each case. Expand the tools in TrueForge. Compare the proposed registrations, evidence, case and proposal IDs with the desk before deciding. Use **Approve once** or deny. Never enable automatic approval. If the preview is empty, expect no approval prompt.
+3. Click **Refresh register** for the receipt, elapsed time and token usage. The desk displays rupees. The tools and agent use paise. Verify exceptions and totals against the linked rows. A missing receipt means the update is unconfirmed.
+
+Stop with Ctrl+C. The mock register and isolated TrueForge session store are disposable. For a local rehearsal without Ollama or TrueForge run `npm start` and open [port 4280](http://127.0.0.1:4280). Its simulated decisions cannot demonstrate native approval.
+
+## Input card
+
+Upload one UTF-8 JSON object up to 64 KiB for a single synthetic INR account. Give an inclusive `from` and `to` in YYYY-MM-DD, `currency` equal to `INR`, 1–30 `claims` and 0–30 `bank` rows. Each row needs a unique `id`, `date`, 12-digit `ref` string and positive integer `paise`. A claim also needs `registration` and may have a null reference. A bank row needs `kind` of `CREDIT` or `REVERSAL`. Use invented identifiers only. The [judge’s guide](docs/rubric.md) gives exact limits, precedence, manual answer keys, edge cases and zero-paise tolerance.
+
+| Sample | Expected result |
+| --- | --- |
+| [Ordinary](examples/ordinary.json) | R1 and R2 verified for ₹800.00. Await approval. |
+| [Contested](examples/contested.json) | Two competing claims and a ₹50.00 mismatch. Hold all three. ₹800.00 unassigned. |
+| [Repeated](examples/repeated.json) | Count C1 once and flag C3. Propose R1 and R2 for ₹800.00. |
+
+## Check the evidence
+
+`npm run score` checks [24 labelled scenarios](eval/cases.js) and reports per-case failures, verification precision and recall, exact citation coverage, amount error and unexpected writes. `npm test` exercises the engine, permutations, HTTP service, MCP, session configuration and receipt handling. Both run locally without inference. Judge live model output separately.
+
+See the [tool contract](docs/tools.md), [license and reuse notes](docs/dependencies.md) and [agent configuration](src/agent.js). The local service uses exact reference, date and amount matching. It cannot prove payer identity, resolve splits or settlement delays, or detect a forged statement. Gross unassigned credits include reversed credits. They are not a balance. Each case has an independent in-memory register. Reloading a file creates a new case.
