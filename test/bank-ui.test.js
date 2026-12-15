@@ -191,3 +191,16 @@ test('analyst checklist preserves issue priority and cites missing flags without
   assert.equal(markup.match(/₹/g).length,1)
   assert.doesNotMatch(markup,/data-act=|href=/)
 })
+
+import {coveragePanel} from '../public/bank/app.js'
+
+test('unused evidence cites candidate dates and recipient scope without inventing a link', () => {
+  const packet = sample()
+  packet.evidence.push({...packet.evidence[0],rowId:'O2',from:'2026-12-02',to:'2026-12-03'})
+  packet.evidence.push({...packet.evidence[1],rowId:'R2',recipientPersonId:'Different'})
+  const markup = coveragePanel(snapshot(packet)).value
+  assert.match(markup,/O2 · Evidence misses all candidate dates/)
+  assert.match(markup,/Candidate dates · 2026-12-01, 2026-12-05/)
+  assert.match(markup,/R2 · Relationship points to a different recipient/)
+  assert.match(markup,/data-source="\/recipientPersonId"/)
+})

@@ -299,7 +299,7 @@ function ledger(c) {
   </section>`
 }
 
-function extras({packet,report}) {
+function extras({packet,report,analysis}) {
   const {exclusions,missingFlags,unusedEvidenceIds} = report
   return html`<section class="block extras">
     <h3>Outside the total</h3>
@@ -309,7 +309,10 @@ function extras({packet,report}) {
     ${exclusions.map(issue=>html`<div><b>${issue.transactionId}</b>
       ${packet.flaggedIds.includes(issue.transactionId)?' · Flagged':''} · ${exclusionLabels[issue.reason]}
       ${refs(issue.creditIds)}</div>`)}
-    ${unusedEvidenceIds.length?html`<h3>Unused evidence</h3>${refs(unusedEvidenceIds)}`:''}
+    ${unusedEvidenceIds.length?html`<div class="bar">
+      <h3>Unused evidence</h3>
+      ${analysis?.coverage?.length?html`<button class="text" data-panel="coverage" aria-haspopup="dialog">Why unused? ↗</button>`:''}
+    </div>${refs(unusedEvidenceIds)}`:''}
   </section>`
 }
 
@@ -481,9 +484,29 @@ export function dayPanel({analysis:{days}}) {
     </section>`)}`
 }
 
+const coverageReasons = {
+  other_recipient:'Relationship points to a different recipient',
+  no_sender:'No counted credit from this sender account',
+  no_transaction:'No counted transfer with this transaction ID',
+  no_owner:'No counted booking with this documented owner',
+  expired:'Evidence ended before the candidate bookings',
+  future:'Evidence starts after the candidate bookings',
+  between_dates:'Evidence misses all candidate dates between bookings'
+}
+
+export function coveragePanel({analysis:{coverage}}) {
+  return html`<p>Evidence periods are inclusive. These records could not contribute to a counted transfer.</p>
+    ${coverage.map(row=>html`<section class="record">
+      <h3>${row.rowId} · ${coverageReasons[row.reason]}</h3>
+      <p>Effective ${row.from} to ${row.to}</p>
+      ${row.dates.length?html`<p>Candidate dates · ${row.dates.join(', ')}</p>`:''}
+      ${refs(row.sources)}
+    </section>`)}`
+}
+
 function inspectPanel(c, name) {
   const {data} = c
-  const panel = panels[name]
+  const panel = name==='coverage' ? {label:'Unused evidence',draw:coveragePanel} : panels[name]
   const {from,to,caseId} = data.packet
   open('Case '+c.slot+' · '+panel.label,html`
     <small>${caseId} · ${from} to ${to}</small>
