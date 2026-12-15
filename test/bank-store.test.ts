@@ -145,3 +145,14 @@ test('verified history follows a single case without duplicating retried command
   assert.deepEqual(store.history(second).map(e => e.event), ['loaded', 'previewed', 'denied']);
   assert.throws(() => store.history('unknown'));
 });
+
+test('a packet saved with a UTF-8 byte order mark loads, previews and files', t => {
+  const store = createBankStore()
+  t.after(() => store.close())
+  const handle = store.load('﻿' + ordinary)
+  const { report } = store.view(handle)
+  assert.equal(report.ledgerPaise, 16000000)
+  assert.equal(report.familyPaise, 16000000)
+  const preview = store.preview(handle, report.actions[0].id)
+  assert.equal(store.submit(handle, preview.proposalId).applied, true)
+})

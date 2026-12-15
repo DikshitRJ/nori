@@ -134,19 +134,40 @@ test('coverage diagnostics flag unused evidence and same-name accounts without d
   });
 });
 
-test('raw preflight rejects invalid UTF-8, silent BOM stripping and a one-byte overflow', () => {
+test('raw preflight counts a single UTF-8 BOM toward the byte limit and rejects invalid encodings', () => {
   const packet = ordinary();
   packet.alertReason = '₹'.repeat(300);
   const raw = Buffer.from(JSON.stringify(packet));
   const exact = Buffer.concat([raw, Buffer.alloc(131072 - raw.byteLength, 32)]);
+  const bom = Buffer.from([0xef, 0xbb, 0xbf]);
+  const marked = Buffer.concat([bom, exact.subarray(0, -bom.length)]);
   assert.equal(preflightBytes(exact).valid, true);
-  assert.deepEqual(preflightBytes(Buffer.concat([exact, Buffer.from(' ')])), {
-    valid: false, error: { code: 'file_limit', pointers: [''] },
-  });
+  assert.equal(preflightBytes(marked).valid, true);
+  for (const bytes of [exact, marked]) {
+    assert.deepEqual(preflightBytes(Buffer.concat([bytes, Buffer.from(' ')])), {
+      valid: false, error: { code: 'file_limit', pointers: [''] },
+    });
+  }
   assert.deepEqual(preflightBytes(Buffer.from([0xc3, 0x28])), {
     valid: false, error: { code: 'invalid_utf8', pointers: [''] },
   });
-  assert.equal(preflightBytes(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), raw])).valid, false);
+  assert.deepEqual(preflightBytes(Buffer.concat([bom, bom, raw])), {
+    valid: false, error: { code: 'invalid_json', pointers: [''] },
+  });
+});
+
+test('a marked packet keeps precise JSON diagnostics for bad amounts and duplicate source IDs', () => {
+  const amount = JSON.stringify(ordinary()).replace('4000000', '4e6');
+  const duplicate = ordinary();
+  duplicate.evidence[0].rowId = duplicate.credits[0].rowId;
+  const repeated = JSON.stringify(duplicate, null, 2);
+  assert.deepEqual(errorFor(amount), {
+    code: 'invalid_paise', pointers: ['/credits/0/paise'], line: 1, column: amount.indexOf('4e6') + 1,
+  });
+  assert.deepEqual(errorFor(repeated).pointers, ['/evidence/0/rowId', '/credits/0/rowId']);
+  for (const invalid of [amount, repeated]) {
+    assert.deepEqual(preflightBytes(Buffer.from('\uFEFF' + invalid)), preflight(invalid));
+  }
 });
 
 test('every accepted field class has a stable diagnostic for partner correction', () => {

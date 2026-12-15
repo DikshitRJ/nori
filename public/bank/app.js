@@ -35,7 +35,7 @@ const delta = amount => (amount > 0 ? '+' : '') + money(amount)
 const unique = ids => [...new Set(ids)]
 const linked = t => t.verdict === 'family'
 const rowsFor = t => [...t.creditIds, ...t.ownerIds, ...t.relationshipIds, ...t.assertionIds]
-const parse = raw => { try { return JSON.parse(raw) } catch { return null } }
+const parse = raw => { try { return JSON.parse(raw.replace(/^\uFEFF/, '')) } catch { return null } }
 const limit = 128 * 1024
 
 async function request(url, body, text = false, requestKey) {

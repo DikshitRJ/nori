@@ -2,7 +2,7 @@ import { parseSource } from '../vendor/source-map.js';
 import { analyze } from './analysis.ts';
 import { review } from './engine.ts';
 import type { Packet } from './types.ts';
-import { parsePacket } from './parse.ts';
+import { packetJson, parsePacket } from './parse.ts';
 
 export type Diagnostic = { code: string; pointers: string[]; line?: number; column?: number };
 export type Preflight =
@@ -55,7 +55,9 @@ function intakeError(error: unknown): Diagnostic {
 // Missing properties point to the enclosing object where they must be added.
 function locate(source: string, error: Diagnostic) {
   if (['invalid_json', 'file_limit', 'duplicate_field', 'invalid_packet'].includes(error.code)) return error;
-  const { data, pointers } = parseSource(source);
+  // Report positions in the same JSON text validated by parsePacket.
+  // Column one starts after the optional UTF-8 signature.
+  const { data, pointers } = parseSource(packetJson(source));
   const path = error.pointers[0];
   if (error.code === 'duplicate_id') {
     // Alert IDs are unique within the flags. Source row IDs share a separate

@@ -4,59 +4,17 @@ Nori helps a bank analyst review an existing alert about incoming transfers. It 
 
 **Use synthetic data only.** A documented family link cannot establish the ultimate source of funds. Filing a report leaves the alert open. Nori cannot move money, contact customers, clear alerts or file regulatory reports.
 
-[Bank input and judging guide](docs/bank-rubric.md) · [Data and scoring](docs/bank-data.md) · [Worked examples](#check-the-bank-examples) · [Other workflows](#other-workflows) · [Dependencies and licenses](docs/dependencies.md)
-
-## Run the live demo
-
-[Finale runbook, brief and slides](docs/finale/runbook.md)
-
-Use Node.js 24.19 or later in the 24.x line, npm, Python 3.11+ on PATH as `python3` and a running [Ollama](https://ollama.com/) service. The tested setup used Ollama 0.34.2 on Apple silicon. Allow space and memory for the 9B local model. Installation requires internet access.
-
-```sh
-git clone https://github.com/rizamohamedt/nori.git
-cd nori
-ollama pull qwen3.5:9b
-npm run setup:desk
-npm run setup:forge
-npm test
-npm run score
-npm run live
-```
-
-Use a trusted local machine with ports 4281 and 18891 free. Ollama listens on 11434. No API key or environment file is required. Keep the terminal open and wait for the native approval configuration to finish before opening [Inbound transfer review](http://127.0.0.1:4281/). Stop with Ctrl+C. Keep the local service and its data private.
-
-### Use TrueFoundry Gateway instead of Ollama
-
-Copy the exact Gateway base URL and model ID from TrueFoundry Playground's code snippet. Get a Gateway token that can call that model. Run these commands in your local terminal:
-
-```sh
-npm run setup:gateway
-npm run live:gateway
-```
-
-The setup command hides input while you enter the token and writes the config to the ignored, owner-readable `.env.gateway`. Keep it local. TrueForge reads the credential when the app registers its provider, and its dedicated session database is temporary. The Gateway receives model requests for the selected synthetic cases. The existing desk, MCP tools and native approval use the same flow. Rehearse the selected model before using it for a frozen release and record it in the one-page brief.
-
-For a rehearsal without Ollama or TrueForge, run `npm start` and open [port 4280](http://127.0.0.1:4280/). **Approve mock filing** and **Deny** simulate the decision locally. Only a live session demonstrates TrueForge approval.
-
-## Review two cases
-
-1. Select **Ordinary** in Case A and **Same name** in Case B. Alternatively, drop one synthetic JSON file into each panel or use **Edit JSON** and **Save draft**. Click **Run case A** and **Run case B**. The same fixed instruction runs in separate sessions.
-2. Open **T4** in the comparison. Both samples show the same sender name, but the account changes from AC1 to AC2. Only AC1 has ownership evidence. Select a transfer or a source ID to inspect the original fields and their JSON paths. **Flagged only** filters the display. **View calculation** still covers every counted transfer.
-3. In each panel choose **Open TrueForge session**. Inspect the tool results and click **Refresh** on the desk to see the preview. Check the totals, proposed follow-up, sources, input digest and proposal ID against that session. Each preview lasts ten minutes.
-4. In TrueForge, choose **Approve once** for the exact filing or choose **Deny** followed by **Submit**. Keep automatic approval disabled. Try approving A and denying B. A denial must leave that report unfiled.
-5. Use **Refresh** again. For an approved filing, verify the report ID, receipt ID, proposal ID, digest and status. Compare the agent’s summary against the cited records. Elapsed time includes human review. Token counts appear when the host supplies them.
-
-If the initial upload returns no handle, use **Retry case** in the same tab with the unchanged draft and register. Once a handle exists, inspect the original session and refresh its receipt. Never repeat a decision or upload a fresh copy to recover that case. A preview, approval or model message alone cannot confirm a filing. If the summary is missing or disagrees with the checked report, use the original rows and tool trace to investigate.
+[Run the live demo](#run-the-live-demo) · [Code guide](docs/code-guide.md) · [Bank input and judging guide](docs/bank-rubric.md) · [Data and scoring](docs/bank-data.md) · [Worked examples](#check-the-bank-examples) · [Other workflows](#other-workflows) · [Dependencies and licenses](docs/dependencies.md)
 
 ## Check the bank examples
 
-| Sample | Counted | Documented family | Other or unverified | Expected finding |
+| Sample | Counted | Documented family | Without documented family link | Expected finding |
 | --- | ---: | ---: | ---: | --- |
 | [Ordinary](examples/bank/ordinary.json) | ₹1,60,000 | ₹1,60,000 | ₹0 | All four transfers link to O1 and R1. Review the documented links. |
 | [Same name](examples/bank/decoy.json) | ₹1,60,000 | ₹1,20,000 | ₹40,000 | Request dated proof of ownership for AC2 on T4. |
 | [Conflicting rows](examples/bank/conflict.json) | ₹1,20,000 | ₹1,20,000 | ₹0 | C4 and C5 differ by one paise. Withhold both, mark the total partial and request corrected entries. |
 
-Each packet is one UTF-8 JSON object up to 128 KiB with a recipient account, recipient person, inclusive dates, alert reason, 1–100 distinct flagged IDs, up to 100 credits and up to 100 evidence rows. Use integer INR paise. The desk displays rupees. The [judge’s guide](docs/bank-rubric.md) includes the exact fields, date rules, limits and manual answer key.
+**Input card.** Each packet is one UTF-8 JSON object up to 128 KiB with a recipient account, recipient person, inclusive dates, alert reason, 1–100 distinct flagged IDs, up to 100 credits and up to 100 evidence rows. Use integer INR paise. The desk displays rupees. The [judge’s guide](docs/bank-rubric.md) includes the exact fields, date rules, limits and manual answer key.
 
 The [review engine](src/bank/engine.ts) excludes other recipients and dates before grouping by transaction ID. Identical financial records count once. Only conflicting in-scope copies make the counted sum partial. A flagged ID absent from every supplied credit is reported separately. A row outside the review period still proves the ID was present in the file.
 
@@ -68,6 +26,50 @@ The family subtotal requires one owner and one qualifying relationship on the bo
 | `other` | The documented relationship falls outside those four roles. The credit stays in the remainder. |
 | `missing_owner` or `owner_conflict` | No current owner or more than one distinct owner. Stop before checking relationships. |
 | `missing_relationship` or `relationship_conflict` | The owner is known, but evidence for the recipient is missing or the roles disagree. |
+
+## Run the live demo
+
+[Finale runbook, brief and slides](docs/finale/runbook.md)
+
+The live demo uses the selected model, Claude Haiku 4.5 (`tfy-managed/claude-haiku-4-5-20251001`), through TrueFoundry Gateway and TrueForge 0.189.0.
+
+Prerequisites: Node.js 24.19 or later in the 24.x line with npm, Python 3.11+ on PATH as `python3`, and a TrueFoundry Gateway key that can call the model. On Windows, run the commands in Git Bash because `setup:gateway` is a bash script. Installation requires internet access.
+
+```sh
+git clone https://github.com/rizamohamedt/nori.git
+cd nori
+npm run setup:desk
+npm run setup:forge
+npm run setup:gateway
+npm test
+npm run score
+npm run live:gateway
+```
+
+`npm run setup:gateway` asks for the Gateway base URL (Enter accepts `https://gateway.truefoundry.ai`), the exact model ID from TrueFoundry Playground's code snippet and the key. It hides the key as you type and writes the config to the ignored, owner-readable `.env.gateway`. Keep that file local. [.env.example](.env.example) contains no keys. `npm test` and `npm run score` make no model calls.
+
+Use a trusted local machine with ports 4281 and 18891 free. Keep the terminal open and wait for the native approval configuration to finish before opening [Inbound transfer review](http://127.0.0.1:4281/). Stop with Ctrl+C. TrueForge reads the credential when the app registers its provider, and its dedicated session database is temporary. The Gateway receives model requests for the selected synthetic cases. Keep the local service and its data private.
+
+### Optional: local Ollama instead of Gateway
+
+Nori can also run with local Qwen3.5 9B through a running [Ollama](https://ollama.com/) service. This path was not used in the finale demo. The tested setup used Ollama 0.34.2 on Apple silicon. Allow space and memory for the 9B model. Ollama listens on 11434 and needs no API key. After `setup:desk` and `setup:forge`, run:
+
+```sh
+ollama pull qwen3.5:9b
+npm run live
+```
+
+For a rehearsal without a model or TrueForge, run `npm start` and open [port 4280](http://127.0.0.1:4280/). **Approve mock filing** and **Deny** simulate the decision locally. Only a live session demonstrates TrueForge approval.
+
+## Review two cases
+
+1. Select **Ordinary** in Case A and **Same name** in Case B. Alternatively, drop one synthetic JSON file into each panel or use **Edit JSON** and **Save draft**. Click **Run case A** and **Run case B**. The same fixed instruction runs in separate sessions.
+2. Open **T4** in the comparison. Both samples show the same sender name, but the account changes from AC1 to AC2. Only AC1 has ownership evidence. Select a transfer or a source ID to inspect the original fields and their JSON paths. **Flagged only** filters the display. **View calculation** still covers every counted transfer.
+3. In each panel choose **Open TrueForge session**. Inspect the tool results and click **Refresh** on the desk to see the preview. Check the totals, proposed follow-up, sources, input digest and proposal ID against that session. Each preview lasts ten minutes.
+4. In TrueForge, choose **Approve once** for the exact filing or choose **Deny** followed by **Submit**. Keep automatic approval disabled. Try approving A and denying B. A denial must leave that report unfiled.
+5. Use **Refresh** again. For an approved filing, verify the report ID, receipt ID, proposal ID, digest and status. Compare the agent’s summary against the cited records. Elapsed time includes human review. Token counts appear when the host supplies them.
+
+If the initial upload returns no handle, use **Retry case** in the same tab with the unchanged draft and register. Once a handle exists, inspect the original session and refresh its receipt. Never repeat a decision or upload a fresh copy to recover that case. A preview, approval or model message alone cannot confirm a filing. If the summary is missing or disagrees with the checked report, use the original rows and tool trace to investigate.
 
 ## What the bank agent can do
 
@@ -102,6 +104,8 @@ The live register persists in local SQLite under `.live/`. Treat that directory 
 | Did the register survive a restart? | [Check the SQLite history](docs/bank-storage.md) and [reconcile workload totals](docs/bank-register.md). |
 
 ## Check the results
+
+`npm run fuzz` compares generated synthetic packets with an independent [rubric-based calculation](eval/bank-fuzz.ts). These checks exercise packet parsing and the review rules. The [recorded Gateway runs](docs/finale/live-results.md) cover a separate set of live sessions.
 
 [Embedded Rust evidence backend and component roadmap](docs/bank-ontology.md)
 

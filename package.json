@@ -12,6 +12,7 @@
     "start": "node src/server.js",
     "score": "node eval/bank-score.ts && node eval/holdout/grade.ts --with-blind && node eval/score.js && node eval/dossiers.js",
     "score:live": "node eval/bank-live.ts",
+    "fuzz": "node eval/bank-fuzz.ts",
     "benchmark": "node eval/bank-benchmark.ts",
     "setup:forge": "npm install --prefix .live/runtime --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @truefoundry/trueforge@0.189.0",
     "live": "node src/live.js",

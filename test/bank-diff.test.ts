@@ -87,7 +87,22 @@ test('UTF-8 intake keeps all bytes through the size limit and rejects invalid en
   assert.equal(rejected(ordinary, path).error.code, 'file_limit');
   writeFileSync(path, Buffer.from([0xc3]));
   assert.equal(rejected(ordinary, path).error.code, 'invalid_utf8');
-  writeFileSync(path, '\uFEFF' + source);
+});
+
+test('one leading UTF-8 BOM changes only the raw digest, preserving validation of marked packets', t => {
+  const path = scratch(t);
+  const marked = '\uFEFF' + source;
+  writeFileSync(path, marked);
+  const result = compare(ordinary, path);
+  assert.equal(result.revision, 'format_only');
+  assert.deepEqual(result.inputDigest, { before: sha(source), after: sha(marked) });
+  assert.deepEqual(result.change, { ledgerPaise: 0, familyPaise: 0, unattributedPaise: 0 });
+  writeFileSync(path, marked.replace('4000000', '4e6'));
+  const bad = rejected(path, ordinary);
+  assert.equal(bad.input, 1);
+  assert.equal(bad.error.code, 'invalid_paise');
+  assert.deepEqual(bad.error.pointers, ['/credits/0/paise']);
+  writeFileSync(path, '\uFEFF' + marked);
   assert.equal(rejected(ordinary, path).error.code, 'invalid_json');
 });
 

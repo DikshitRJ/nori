@@ -50,7 +50,7 @@ Use the Draft 7 schema for shape checks. Every reference points inside the file.
 | --- | --- |
 | Closed record shapes, allowed roles, ID alphabet and lengths, positive integer bounds, array lengths, unique flags, one target per assertion | Schema and parser |
 | Real calendar days, year 0001 through 9999 | Parser. The schema also provides a date pattern and a format check for validators that enforce it. |
-| UTF-8 validity, byte cap and no leading byte order mark | Byte preflight and HTTP loader |
+| UTF-8 validity, byte cap and at most one leading byte order mark | Byte preflight and HTTP loader |
 | Duplicate JSON keys after decoding escapes, plain decimal paise tokens without fractions or exponents | Parser on original JSON text |
 | Well-formed Unicode, nonblank text, ordered periods and distinct source IDs across both lists | Parser. Text length and nonblank checks also appear in the schema. |
 
