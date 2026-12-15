@@ -6,9 +6,9 @@ This guide explains what each part of the repository does and how a bank case mo
 
 A bank analyst has an existing alert about incoming transfers to one account. Nori loads a synthetic case packet (the alert, the credits and dated evidence about the senders), and works out three amounts in integer paise:
 
-- **Counted:** in-scope credits, one per transaction ID.
-- **Documented family:** credits whose sender account has exactly one dated owner, and that owner has exactly one dated parent, sibling, child or spouse link to the recipient.
-- **Without that link:** the difference between the two.
+- **Counted:** in-scope credits, one per transaction ID. Identical copies of a transaction count once and cite all copies. Conflicting copies are withheld and mark the total partial.
+- **Documented family:** credits whose sender account has a single distinct dated owner, and that owner has a single distinct dated role (parent, sibling, child or spouse) to the recipient person. Several agreeing records are fine; distinct persons or roles are a conflict.
+- **Without documented family link:** Counted minus Documented family.
 
 Every figure cites the input rows it came from. A TrueForge agent calls the MCP tools, picks the follow-up and previews the report. TrueForge's native tool approval then pauses before the only write: filing that exact preview to a mock SQLite register. Nori reads the receipt back. It never clears the alert, moves money or treats a family link as proof of where funds came from.
 
@@ -46,7 +46,7 @@ JSON file ──► parse.ts ──► engine.ts ──► store.ts (packets) �
 | File | Role |
 | --- | --- |
 | `types.ts` | Packet, evidence, transfer, report and action types. |
-| `parse.ts` | Strict intake. Rejects duplicate JSON keys, unknown or missing fields, bad IDs, invalid calendar dates, reversed periods, non-integer or quoted amounts, and more than 100 credits or evidence rows. Errors name the JSON pointer. Uses the adapted source mapper in `src/vendor/source-map.js`. |
+| `parse.ts` | Strict intake. Rejects duplicate JSON keys, unknown or missing fields, bad IDs, invalid calendar dates, reversed periods, non-integer or quoted amounts, and more than 100 credits or evidence rows. Field errors name the JSON pointer; syntax, duplicate-key and size errors are reported for the whole packet. Uses the adapted source mapper in `src/vendor/source-map.js`. |
 | `engine.ts` | The deterministic reviewer. Excludes wrong-recipient and out-of-period rows, groups by transaction ID, counts identical copies once, withholds conflicting copies (and marks the total partial), lists flagged IDs absent from every credit, traces sender → owner → relationship on the booking date, sums paise and ranks follow-up actions. |
 | `rust-ontology.ts` | Optional. With `NORI_BANK_ONTOLOGY=rust`, the evidence lookup is done by the WebAssembly module built from `rust/bank-ontology/src/lib.rs`. The rest of the engine is unchanged. TypeScript is the default and the rehearsed path. |
 | `store.ts` | SQLite register using Node's built-in `node:sqlite`. Three tables: `packets` (source + digest + report), `proposals` (preview, denial flag) and `filings` (the only consequential write). Every read re-checks digests, so a tampered packet, preview or filing raises an error instead of being shown. Retrying an approved submission returns the same receipt. |
