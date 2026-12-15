@@ -103,6 +103,7 @@ export function parsePacket(source: string): Packet {
   if (typeof source !== 'string' || Buffer.byteLength(source, 'utf8') > 131072) {
     reject('', 'Expected a JSON document up to 128 KiB.');
   }
+  if (source.startsWith('\uFEFF')) source = source.slice(1);
   const { data, pointers } = readSource(source);
   const packet = checkObject(data, '', ['caseId', 'recipientId', 'recipientPersonId', 'from', 'to',
     'alertReason', 'flaggedIds', 'credits', 'evidence']);
