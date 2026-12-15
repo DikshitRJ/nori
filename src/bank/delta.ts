@@ -40,7 +40,7 @@ function index(report: Report) {
   };
 }
 
-function contribution(row: ReturnType<ReturnType<typeof index>['get']>): Money {
+function contribution(row: { paise: number | null; verdict: string | null }): Money {
   // Only a counted booking contributes money. Withheld amounts remain unknown.
   const ledgerPaise = row.paise ?? 0;
   const familyPaise = row.verdict === 'family' ? ledgerPaise : 0;
@@ -58,6 +58,21 @@ function movement(left: Report, right: Report) {
   });
 }
 
+// Separate increases and decreases so opposing corrections cannot disappear
+// in a net-zero total. A removed contribution is not proof of a debit.
+function turnover(moves: { change: Money }[], net: Money) {
+  const added = { ledgerPaise: 0, familyPaise: 0, unattributedPaise: 0 };
+  const removed = { ...added };
+  for (const field of ['ledgerPaise', 'familyPaise', 'unattributedPaise'] as const) {
+    for (const { change } of moves) {
+      if (change[field] > 0) added[field] += change[field];
+      else removed[field] -= change[field];
+    }
+    if (added[field] - removed[field] !== net[field]) throw new Error('Transaction movements do not reconcile.');
+  }
+  return { added, removed };
+}
+
 const scope = ['caseId', 'recipientId', 'recipientPersonId', 'from', 'to'] as const;
 
 /** Inputs must be validated by parsePacket. The first packet is the baseline. */
@@ -66,8 +81,10 @@ export function compareRevisions(original: Packet, revised: Packet) {
   if (mismatch.length) throw new RangeError('Incompatible revision scope at ' + mismatch.map(k => '/' + k).join(', '));
   const before = review(original);
   const after = review(revised);
+  const change = difference(before, after);
+  const movements = movement(before, after);
   return {
     before: balances(before), after: balances(after),
-    change: difference(before, after), movements: movement(before, after),
+    change, turnover: turnover(movements, change), movements,
   };
 }

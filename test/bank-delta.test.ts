@@ -50,3 +50,17 @@ test('a held, excluded, missing or unlisted transfer never receives a guessed am
   assert.deepEqual(rows.map(r => r.after.state), ['excluded', 'excluded', 'missing', 'unlisted']);
   assert.ok(rows.every(r => r.after.paise === null));
 });
+
+test('equal and opposite adjustments retain gross movement even when net paise is zero', () => {
+  const original = sample();
+  const revised = sample();
+  revised.credits[0].paise--;
+  revised.credits[1].paise++;
+  const { change, turnover } = compareRevisions(original, revised);
+  assert.equal(change.ledgerPaise, 0);
+  assert.equal(change.familyPaise, 0);
+  assert.deepEqual(turnover.added, { ledgerPaise: 1, familyPaise: 1, unattributedPaise: 0 });
+  assert.deepEqual(turnover.removed, turnover.added);
+  const restored = compareRevisions(sample('conflict'), sample('decoy'));
+  assert.deepEqual(restored.turnover.added, { ledgerPaise: 4000000, familyPaise: 0, unattributedPaise: 4000000 });
+});
