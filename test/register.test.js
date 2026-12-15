@@ -28,3 +28,31 @@ test('invalid uploads fail before allocation and expired slots are recycled', ()
   assert.throws(() => store.call('read_receipt', { caseId }), /expired/);
   assert.notEqual(store.load(sample()), caseId);
 });
+
+test('held claims retain evidence but cannot generate a write', () => {
+  const store = createRegister();
+  const caseId = store.load(sample('contested'));
+  const review = store.call('inspect_conflicts', { caseId });
+  assert.equal(review.rows.length, 3);
+  assert.deepEqual(review.bank, sample('contested').bank);
+  assert.equal(store.call('preview_register', { caseId }).proposalId, null);
+  assert.throws(() => store.call('apply_register', { caseId, proposalId: 'made-up' }));
+  assert.deepEqual(store.call('read_receipt', { caseId }).registrationIds, []);
+});
+
+test('a preview cannot cross cases, include a duplicate or authorize a modified amount', () => {
+  const store = createRegister();
+  const caseId = store.load(sample('repeated'));
+  const other = store.load(sample('ordinary'));
+  const preview = store.call('preview_register', { caseId });
+  assert.equal(preview.changes.length, 2);
+  assert.equal(store.call('read_receipt', { caseId }).applied, false);
+  const { proposalId } = preview;
+  preview.changes[0].paise = 7;
+  assert.throws(() => store.call('apply_register', { caseId: other, proposalId }));
+  const receipt = store.call('apply_register', { caseId, proposalId });
+  assert.equal(receipt.verifiedPaise, 80_000);
+  assert.equal(receipt.changes[0].paise, 50_000);
+  assert.deepEqual(receipt.registrationIds, ['R1', 'R2']);
+  assert.equal(store.call('read_receipt', { caseId: other }).applied, false);
+});
