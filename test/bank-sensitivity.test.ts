@@ -104,3 +104,29 @@ test('an owner dispute can conceal a second relationship conflict on the same bo
   assert.ok(alternateOwner.affected.every(t => t.to === 'missing_relationship'));
   assert.deepEqual(alternateOwner.conflictsRemoved, ['T1', 'T2', 'T3', 'T4']);
 });
+
+test('the active-link shortcut agrees with brute-force replay across changing coverage and conflicting facts', () => {
+  for (const records of [1, 2, 3, 4, 5]) {
+    for (const distinct of [1, 2, 3]) {
+      for (const kind of ['ownership', 'relationship']) {
+        const { ordinary: packet } = examples();
+        packet.evidence = packet.evidence.filter(e => e.type !== kind);
+        for (let i = 0; i < records; i++) {
+          const span = { rowId: 'E' + i, from: packet.credits[i % 4].date, to: packet.to };
+          const index = i % distinct;
+          const roles = ['parent', 'sibling', 'other'] as const;
+          packet.evidence.push(kind === 'ownership'
+            ? { ...span, type: kind, senderId: 'AC1', personId: 'P' + (index + 1) }
+            : { ...span, type: 'relationship', personId: 'P1', recipientPersonId: 'P9', role: roles[index] });
+        }
+        const report = review(packet);
+        for (const item of sensitivity(packet, report).rows) {
+          const full = review({ ...packet, evidence: packet.evidence.filter(e => e.rowId !== item.rowId) });
+          const changed = full.transfers.filter((t, i) => t.verdict !== report.transfers[i].verdict);
+          assert.deepEqual(item.affected.map(t => t.transactionId), changed.map(t => t.transactionId));
+          assert.equal(item.deltaFamilyPaise, full.familyPaise - report.familyPaise);
+        }
+      }
+    }
+  }
+});

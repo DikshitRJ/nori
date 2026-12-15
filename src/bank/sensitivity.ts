@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { review } from './engine.ts';
-import type { Evidence, Packet, Report, Transfer, Verdict } from './types.ts';
+import type { Packet, Report, Transfer, Verdict } from './types.ts';
 
 type Effect = 'verdict_change' | 'redundant_support' | 'assertion_only' | 'unused';
 
@@ -26,23 +26,28 @@ function compareBooking(before: Transfer, after: Transfer, newlyConsidered: Set<
   }];
 }
 
-// Equal active links have the same coverage and the same factual fields.
-// A duplicate's omission leaves another copy regardless of the booking date.
-function linkKey(row: Evidence) {
-  if (row.type === 'assertion') return null;
-  return JSON.stringify(row.type === 'ownership'
-    ? [row.type, row.from, row.to, row.senderId, row.personId]
-    : [row.type, row.from, row.to, row.personId, row.recipientPersonId, row.role]);
-}
-
-function citedCounts(report: Report) {
-  const counts = new Map<string, number>();
+// Inspect the active facts separately on each booking date. Removal matters
+// when a fact loses its last citation and at most one distinct fact remains.
+// Three or more different owners (or roles) still conflict after any single omission.
+function dependencies(packet: Packet, report: Report) {
+  const facts = new Map<string, string>();
+  for (const row of packet.evidence) {
+    if (row.type === 'ownership') facts.set(row.rowId, row.personId);
+    if (row.type === 'relationship') facts.set(row.rowId, row.role);
+  }
+  const references = new Map<string, number>();
+  const candidates = new Set<string>();
   for (const t of report.transfers) {
     for (const id of [...t.ownerIds, ...t.relationshipIds, ...t.assertionIds]) {
-      counts.set(id, (counts.get(id) ?? 0) + 1);
+      references.set(id, (references.get(id) ?? 0) + 1);
+    }
+    for (const active of [t.ownerIds, t.relationshipIds]) {
+      const byFact = Map.groupBy(active, id => facts.get(id));
+      if (byFact.size > 2) continue;
+      for (const ids of byFact.values()) if (ids.length === 1) candidates.add(ids[0]);
     }
   }
-  return counts;
+  return { references, candidates };
 }
 
 // Omit exactly one evidence item at a time, starting each replay from the
@@ -51,13 +56,12 @@ export function sensitivity(packet: Packet, report: Report) {
   if (!isDeepStrictEqual(review(packet), report)) throw new Error('Original review does not match this case.');
   const { ledgerPaise, familyPaise, partial } = report;
   const counts: Record<Effect, number> = { verdict_change: 0, redundant_support: 0, assertion_only: 0, unused: 0 };
-  const references = citedCounts(report);
-  const equivalent = Map.groupBy(packet.evidence, linkKey);
+  const { references, candidates } = dependencies(packet, report);
   const rows = packet.evidence.map(row => {
     const { rowId, type } = row;
     const supportCount = references.get(rowId) ?? 0;
     // Skip the full ledger replay only for provably neutral omissions.
-    if (!supportCount || type === 'assertion' || equivalent.get(linkKey(row))!.length > 1) {
+    if (!candidates.has(rowId)) {
       const effect: Effect = !supportCount ? 'unused' : type === 'assertion' ? 'assertion_only' : 'redundant_support';
       counts[effect]++;
       return { rowId, type, effect, supportCount, affected: [], conflictsRemoved: [], revealedEvidenceIds: [],
