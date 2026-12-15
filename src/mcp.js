@@ -8,7 +8,7 @@ const validId = id => Number.isSafeInteger(id) || typeof id === 'string';
 
 // The router checks origin, authentication, media type and size before dispatch.
 // A case ID scopes tool data. The HTTP transport itself is stateless.
-export function handleMcp(req, res, register, body) {
+export function handleMcp(req, res, register, body, definitions = toolDefinitions) {
   if (req.method !== 'POST') {
     res.writeHead(405, { allow: 'POST' });
     return res.end();
@@ -39,13 +39,13 @@ export function handleMcp(req, res, register, body) {
       protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0],
       serverInfo: { name: 'nori', version: '0.1.0' },
       capabilities: { tools: { listChanged: false } },
-      instructions: 'Use synthetic cases only. Require native human approval before apply_register. Read back the receipt.',
+      instructions: 'Use synthetic cases only. Require native human approval before any write. Read back the receipt.',
     });
   }
   if (method === 'ping') return result({});
-  if (method === 'tools/list') return result({ tools: toolDefinitions() });
+  if (method === 'tools/list') return result({ tools: definitions() });
   if (method === 'tools/call') {
-    if (!toolDefinitions().some(tool => tool.name === params.name)) {
+    if (!definitions().some(tool => tool.name === params.name)) {
       return error(-32602, 'Unknown tool.');
     }
     try {

@@ -1,3 +1,4 @@
+import { createLoanDesk, loanTools } from './loan.js';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { authenticateConnector, guard, HttpError, json, readJson, readText } from './http.js';
@@ -8,6 +9,12 @@ import { describeCase, rehearse } from './workflow.js';
 
 const files = new Map([
   ['/', ['public/index.html', 'text/html']],
+  ['/loanlens/', ['loanlens/frontend/dist/index.html', 'text/html']],
+  ['/loanlens/app.js', ['loanlens/frontend/dist/app.js', 'text/javascript']],
+  ['/loanlens/app.css', ['loanlens/frontend/dist/app.css', 'text/css']],
+  ...['complete', 'conflict', 'missing'].map(name => [
+    '/loanlens/examples/' + name + '.json', ['loanlens/examples/' + name + '.json', 'application/json'],
+  ]),
   ['/icon.svg', ['public/icon.svg', 'image/svg+xml']],
   ['/app.js', ['public/app.js', 'text/javascript']],
   ['/style.css', ['public/style.css', 'text/css']],
@@ -16,14 +23,57 @@ const files = new Map([
   ]),
 ]);
 
-export function createApp({ register = createRegister(), token, launch = null, progress = null } = {}) {
+export function createApp({ register = createRegister(), token, launch = null, progress = null, launchLoan = null } = {}) {
   const mode = { live: Boolean(token) };
   const sessions = new Map();
+  const loans = createLoanDesk();
+  const loanView = id => ({ ...mode, ...loans.view(id) });
   const view = id => describeCase(register, id, { ...mode, ...sessions.get(id) });
   return createServer(async (req, res) => {
     try {
       guard(req, res);
       const path = req.url.split('?')[0];
+      if (path === '/loan-mcp') {
+        authenticateConnector(req, token);
+        return handleMcp(req, res, loans, req.method === 'POST' ? await readJson(req) : null, loanTools);
+      }
+      if (req.method === 'POST' && path === '/api/loanlens') {
+        const loanId = await loans.load(await readText(req));
+        if (mode.live) {
+          try {
+            loans.connect(loanId, await launchLoan(loanView(loanId).instruction));
+          } catch {
+            throw new HttpError(503, 'Unable to open a TrueForge review session.');
+          }
+        }
+        return json(res, 201, loanView(loanId));
+      }
+      const loanPath = path.match(/^\/api\/loanlens\/([a-f0-9-]{36})(\/decision)?$/);
+      if (loanPath) {
+        const [, caseId, action] = loanPath;
+        if (req.method === 'GET' && !action) {
+          const result = loanView(caseId);
+          if (progress && result.agentUrl) {
+            const info = await progress(result.agentUrl, null).catch(() => ({ status: 'unavailable' }));
+            return json(res, 200, { ...loanView(caseId), progress: info });
+          }
+          return json(res, 200, result);
+        }
+        if (req.method === 'POST' && action) {
+          if (mode.live) throw new HttpError(403, 'Decide in TrueForge.');
+          const body = await readJson(req);
+          if (body?.proposalId !== loanView(caseId).preview.proposalId ||
+              !['approve', 'deny'].includes(body?.decision) || Object.keys(body).length !== 2) {
+            throw new HttpError(400, 'Select a decision for this preview.');
+          }
+          if (body.decision === 'approve') {
+            loans.call('record_note', { caseId, proposalId: body.proposalId });
+          } else if (loanView(caseId).receipt.applied) {
+            throw new HttpError(409, 'The review note has already been recorded.');
+          }
+          return json(res, 200, { ...loanView(caseId), decision: body.decision });
+        }
+      }
       if (path === '/mcp') {
         authenticateConnector(req, token);
         return handleMcp(req, res, register, req.method === 'POST' ? await readJson(req) : null);

@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { model } from './agent.js';
 import { startRuntime } from './runtime.js';
 import { createApp } from './server.js';
-import { configure, desk, launchSession, sessionProgress } from './trueforge.js';
+import { configure, configureLoan, desk, launchLoan, launchSession, sessionProgress } from './trueforge.js';
 
 async function checkModel() {
   // Metadata only. TrueForge owns every inference request.
@@ -18,7 +18,7 @@ async function checkModel() {
 async function main() {
   await checkModel();
   const token = randomBytes(32).toString('hex');
-  const server = createApp({ token, launch: launchSession, progress: sessionProgress });
+  const server = createApp({ token, launchLoan, launch: launchSession, progress: sessionProgress });
   server.listen(Number(new URL(desk).port), '127.0.0.1');
   await once(server, 'listening');
   let runtime;
@@ -29,6 +29,8 @@ async function main() {
   try {
     runtime = await startRuntime();
     await configure(token);
+    await configureLoan(token);
+    console.log('Nori · LoanLens ready at ' + desk + '/loanlens/');
     console.log('Nori · CreditMatch ready at ' + desk);
     console.log('Native approval required. Use synthetic batches only. Ctrl+C clears the demo.');
     await Promise.race([stopped, runtime.ended.then(() => {

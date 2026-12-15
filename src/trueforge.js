@@ -1,5 +1,6 @@
 import { verifyTrace } from './trace.js';
-import { agent, provider } from './agent.js';
+import { loanTools } from './loan.js';
+import { agent, loanAgent, provider } from './agent.js';
 import { toolDefinitions } from './tools.js';
 
 export const forge = 'http://127.0.0.1:18891';
@@ -20,30 +21,40 @@ async function request(path, data) {
 
 export async function configure(token, send = request) {
   await send('settings/model-providers', provider);
+  await connect(send, token, agent, '/mcp', toolDefinitions, 'apply_register');
+}
+
+export async function configureLoan(token, send = request) {
+  await connect(send, token, loanAgent, '/loan-mcp', loanTools, 'record_note');
+}
+
+async function connect(send, token, spec, path, definitions, write) {
   await send('settings/mcp-servers', {
     manifest: {
-      name: 'creditmatch', type: 'remote', url: desk + '/mcp',
-      description: 'Synthetic claims, bank rows and mock register',
+      name: spec.name, type: 'remote', url: desk + path,
+      description: spec.description,
       auth: { type: 'header', headers: { Authorization: 'Bearer ' + token } },
     },
   });
-  const tools = await send('mcp-servers/creditmatch/tools');
-  const expected = toolDefinitions().map(tool => tool.name).sort();
+  const tools = await send('mcp-servers/' + spec.name + '/tools');
+  const expected = definitions().map(tool => tool.name).sort();
   if (!Array.isArray(tools) || tools.map(tool => tool.name).sort().join() !== expected.join()) {
     throw new Error('TrueForge did not discover the expected tool set.');
   }
-  const created = await send('agents', agent);
+  const created = await send('agents', spec);
   const saved = await send('agents/' + created.id);
   const servers = saved?.manifest?.mcp_servers;
-  if (servers?.length !== 1 || servers[0].name !== 'creditmatch'
-    || !servers[0].require_approval_for_tools?.includes('apply_register')) {
+  if (servers?.length !== 1 || servers[0].name !== spec.name
+    || !servers[0].require_approval_for_tools?.includes(write)) {
     throw new Error('Native write approval could not be verified.');
   }
 }
 
 // Called once on explicit live submission. Readback requests never create turns.
-export async function launchSession(instruction, send = request) {
-  const session = await send('sessions', { agent: { name: agent.name } });
+export const launchLoan = instruction => launchSession(instruction, request, loanAgent.name);
+
+export async function launchSession(instruction, send = request, name = agent.name) {
+  const session = await send('sessions', { agent: { name } });
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(session?.id ?? '')) {
     throw new Error('No TrueForge session ID.');
   }
