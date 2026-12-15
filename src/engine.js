@@ -100,3 +100,57 @@ function decideSingleClaim(claim, bankRows) {
   }
   return { status: 'verified', reason: 'Reference, date and amount match one available credit.' };
 }
+
+function byId(a, b) {
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+function classify(batch, claim, peers, matches) {
+  const first = peers.find(row => row.registration === claim.registration);
+  if (first.id !== claim.id) {
+    return { status: 'duplicate', reason: 'Repeat of ' + first.id + ' for the same registration. Count only the first claim.' };
+  }
+  if (!covered(batch, claim)) {
+    return { status: 'outside_coverage', reason: 'Claim date outside the statement. Request a covering extract.' };
+  }
+  if (claim.ref === null) {
+    return { status: 'missing_reference', reason: 'Ask for the payment reference. An amount alone cannot identify a credit.' };
+  }
+  const competing = peers.filter(row => row.ref === claim.ref && covered(batch, row));
+  if (competing.length > 1) {
+    return {
+      status: 'contested',
+      reason: 'Reference shared by claims ' + competing.map(row => row.id).join(', ') + '. Hold all competing claims.',
+    };
+  }
+  return decideSingleClaim(claim, matches);
+}
+
+/** Pure deterministic report. Bank evidence can support many holds but only one allocation. */
+export function reconcile(batch) {
+  const errors = validate(batch);
+  if (errors.length) throw new TypeError(errors.join(' '));
+
+  const claims = batch.claims.toSorted(byId);
+  const bank = batch.bank.toSorted(byId);
+  const first = new Map();
+  for (const claim of claims) {
+    if (!first.has(claim.registration)) first.set(claim.registration, claim);
+  }
+  const canonical = [...first.values()];
+  const used = new Set();
+  const rows = claims.map(claim => {
+    const matches = covered(batch, claim) ? bank.filter(row => row.ref === claim.ref) : [];
+    const decision = classify(batch, claim, canonical, matches);
+    if (decision.status === 'verified') used.add(matches[0].id);
+    const { id, registration, paise } = claim;
+    return { id, registration, paise, bankIds: matches.map(row => row.id), ...decision };
+  });
+  const unassigned = bank.filter(row => row.kind === 'CREDIT' && !used.has(row.id));
+  return {
+    verifiedPaise: bank.reduce((sum, row) => sum + (used.has(row.id) ? row.paise : 0), 0),
+    unassignedPaise: unassigned.reduce((sum, row) => sum + row.paise, 0),
+    rows,
+    unassignedIds: unassigned.map(row => row.id),
+  };
+}
