@@ -49,5 +49,28 @@ export function validate(batch) {
       checkShape(row, schema, collection + '[' + index + ']', errors);
     }
   }
+  if (errors.length) return errors;
+
+  if (batch.from > batch.to) errors.push('Coverage starts after it ends.');
+  const ids = new Set();
+  for (const row of [...batch.claims, ...batch.bank]) {
+    if (ids.has(row.id)) errors.push('Repeated row ID ' + row.id + '.');
+    ids.add(row.id);
+  }
+  for (const row of batch.bank) {
+    if (!covered(batch, row)) errors.push('Bank row ' + row.id + ' is outside coverage.');
+  }
+  const submitted = new Map();
+  for (const row of batch.claims) {
+    const first = submitted.get(row.registration);
+    if (first && (first.ref !== row.ref || first.paise !== row.paise || first.date !== row.date)) {
+      errors.push('Inconsistent claims for registration ' + row.registration + '.');
+    }
+    submitted.set(row.registration, row);
+  }
   return errors;
+}
+
+function covered(batch, row) {
+  return batch.from <= row.date && row.date <= batch.to;
 }
