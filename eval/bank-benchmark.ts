@@ -45,11 +45,34 @@ export function benchmark(evaluate: (packet: Packet) => Report = review) {
   return splits.map(split => scoreSplit(split, cases, evaluate));
 }
 
+// Give the same deterministic reviewer progressively less context. These
+// projections never receive labels, and their expected misses are descriptive.
+export function withoutEvidence(packet: Packet, flaggedOnly: boolean): Packet {
+  const flags = new Set(packet.flaggedIds);
+  const credits = packet.credits.filter(c => !flaggedOnly || flags.has(c.transactionId));
+  return { ...packet, credits: credits.map(({ displayName, ...row }) => row), evidence: [] };
+}
+
+export function baselines() {
+  return [
+    { name: 'alert-only', results: benchmark(packet => review(withoutEvidence(packet, true))) },
+    { name: 'ledger-only', results: benchmark(packet => review(withoutEvidence(packet, false))) },
+  ];
+}
+
 if (import.meta.main) {
-  console.log('Synthetic evidence table · paired input checks · deterministic tools only');
+  console.log('Synthetic comparison · paired input checks · deterministic tools only');
+  for (const baseline of baselines()) {
+    for (const s of baseline.results) {
+      console.log(baseline.name, s.split, 'exact gross', s.grossExact + '/' + s.attempts,
+        'exact family subtotal', s.familyExact + '/' + s.attempts, 'unsupported attributions', s.unsupported);
+    }
+  }
+  console.log('Evidence table with all supplied records');
   for (const s of benchmark()) {
     console.log(s.split, 'exact', s.exact + '/' + s.attempts, 'both variants', s.exactPairs + '/' + s.pairs,
       'first follow-up', s.topActionExact + '/' + s.attempts);
+    console.log('Exact gross', s.grossExact + '/' + s.attempts, 'exact family subtotal', s.familyExact + '/' + s.attempts);
     console.log('Evidence links', s.citationHits + '/' + s.citationCount, 'extra', s.extraCitations,
       'absolute paise error', s.paiseError, 'unsupported attributions', s.unsupported);
     for (const failure of s.failures) console.error('FAIL', failure);

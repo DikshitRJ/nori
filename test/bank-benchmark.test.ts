@@ -1,4 +1,4 @@
-import { benchmark } from '../eval/bank-benchmark.ts';
+import { baselines, benchmark, withoutEvidence } from '../eval/bank-benchmark.ts';
 import { review } from '../src/bank/engine.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -96,4 +96,28 @@ test('a wrong priority in one variant loses its pair even when action sets and m
   assert.equal(challenge.topActionExact, 54);
   assert.equal(challenge.paiseError, 0);
   assert.ok(challenge.failures.every(f => f.includes('paired / first action')));
+});
+
+test('alert-only inputs omit unflagged credits, names and all evidence without changing the source', () => {
+  const { packet } = scenarios()[0];
+  const original = structuredClone(packet);
+  const minimal = withoutEvidence(packet, true);
+  assert.deepEqual(minimal.evidence, []);
+  assert.deepEqual(minimal.credits.map(c => c.transactionId), packet.flaggedIds);
+  assert.ok(minimal.credits.every(c => !('displayName' in c)));
+  assert.equal(review(minimal).familyPaise, 0);
+  assert.equal(withoutEvidence(packet, false).credits.length, 3);
+  assert.deepEqual(original, packet);
+});
+
+test('ledger-only isolates the missing attribution problem from the missing ledger problem', () => {
+  const [alert, ledger] = baselines();
+  for (const [i, full] of ledger.results.entries()) {
+    const partial = alert.results[i];
+    assert.equal(full.grossExact, full.attempts);
+    assert.ok(partial.grossExact < full.grossExact);
+    assert.equal(full.familyExact, partial.familyExact);
+    assert.ok(full.familyExact < full.attempts);
+    assert.equal(full.unsupported + partial.unsupported, 0);
+  }
 });
