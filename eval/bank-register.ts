@@ -65,11 +65,20 @@ export function registerReport(path: string, asOf = Date.now()) {
   const filed = subtotal();
   const unfiled = subtotal();
   let countedPaise = 0n;
+  let leastRemainingMs: number | null = null;
+  let mostOverdueMs: number | null = null;
+  let imported = 0;
   const { counts } = checkRegister(path, undefined, ({ snapshot, entries }) => {
     if (entries.some(e => Date.parse(e.at) > asOf)) throw new Error('Clock precedes the current register.');
     const { preview, receipt, report } = snapshot;
     const status = !preview ? 'loaded' : receipt.status === 'pending' && Date.parse(preview.expiresAt) <= asOf
       ? 'expired' : receipt.status;
+    if (entries[0].event === 'imported') imported++;
+    if (preview && receipt.status === 'pending') {
+      const remaining = Date.parse(preview.expiresAt) - asOf;
+      if (remaining > 0) leastRemainingMs = Math.min(leastRemainingMs ?? remaining, remaining);
+      else mostOverdueMs = Math.max(mostOverdueMs ?? -remaining, -remaining) || 0;
+    }
     inputs.count(snapshot.digest, receipt.applied, receipt.status === 'denied');
     add(byStatus[status], report);
     add(receipt.applied ? filed : unfiled, report);
@@ -82,6 +91,17 @@ export function registerReport(path: string, asOf = Date.now()) {
     scope: 'Workload across submitted packets. Amounts can overlap and cannot establish distinct funds.',
     cases: counts.cases, exactPacketBytes: inputs.summary(),
     filed: format(filed), unfiled: format(unfiled),
+    recovery: {
+      readExistingReceipt: filed.cases,
+      inspectOriginalSession: byStatus.pending.cases,
+      checkLaunchBeforeRetry: byStatus.loaded.cases,
+      expiredNoApproval: byStatus.expired.cases,
+      finalDenials: byStatus.denied.cases,
+      importedCases: imported,
+      nextExpiryInMs: leastRemainingMs,
+      longestExpiredByMs: mostOverdueMs,
+      limit: 'Register states only. Confirm live session availability and decisions in TrueForge.',
+    },
     byStatus: Object.fromEntries(Object.entries(byStatus).map(([name, t]) => [name, format(t)])),
   };
 }

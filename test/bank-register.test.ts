@@ -77,3 +77,27 @@ test('repeat diagnostics distinguish file bytes, idempotent retries and independ
   assert.match(report.scope, /overlap/);
   assert.ok(!JSON.stringify(report).includes(store.view(a).digest));
 });
+
+test('recovery counts identify time-critical requests without suggesting another submission', t => {
+  const { path, store, submit, advance } = register(t);
+  store.load(sample('ordinary'));
+  submit('ordinary', 'submit');
+  submit('ordinary', 'deny');
+  submit('conflict');
+  advance(1000);
+  submit('decoy');
+  advance(2000);
+  submit('ordinary');
+  const { recovery } = registerReport(path, start + 600000);
+  assert.equal(recovery.readExistingReceipt, 1);
+  assert.equal(recovery.inspectOriginalSession, 2);
+  assert.equal(recovery.finalDenials, 1);
+  assert.equal(recovery.checkLaunchBeforeRetry, 1);
+  assert.equal(recovery.expiredNoApproval, 1);
+  assert.equal(recovery.nextExpiryInMs, 1000);
+  assert.equal(recovery.longestExpiredByMs, 0);
+  const later = registerReport(path, start + 640000).recovery;
+  assert.equal(later.nextExpiryInMs, null);
+  assert.equal(later.longestExpiredByMs, 40000);
+  assert.equal(later.expiredNoApproval, 3);
+});
