@@ -178,3 +178,9 @@ textarea { padding:16px; min-height:48vh; width:100%; border:1px solid #95b0a4; 
 .file-check { background:var(--paper); border-radius:10px; padding:12px }
 .file-check code,.file-check output { display:block; margin-block:6px }
 .file-check p { font-size:.8rem; margin-bottom:10px }
+
+.filters { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6px }
+.filters > * { width:100%; font:inherit; color:var(--ink); padding:9px 8px; border:1px solid #acbfb7; background:white; border-radius:8px; min-height:40px }
+.filters input::placeholder { color:var(--muted) }
+.transfer[hidden] { display:none }
+@media(max-width:460px) { .filters { grid-template-columns:1fr } }

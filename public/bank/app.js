@@ -65,6 +65,7 @@ export function setDraft(c, text, name) {
   c.name = name
   c.data = null
   c.flagOnly = false
+  c.filter = c.query = ''
   c.denied = c.unknown = false
   c.error = ''
 }
@@ -303,13 +304,43 @@ function trace(data,t) {
     ${sourceRecord(data,'/recipientPersonId')}`
 }
 
+export function transferSelection(report,{flagOnly,filter,query}) {
+  const term = query?.trim()
+  const indexes = new Set()
+  let paise = 0
+  report.transfers.forEach((t,index)=>{
+    if (flagOnly && !t.flagged) return
+    if (filter && (filter==='remainder' ? linked(t) : filter!==t.verdict)) return
+    if (term && ![t.transactionId,t.senderId,t.personId,t.date,...rowsFor(t)].some(v=>v?.includes(term))) return
+    indexes.add(index)
+    paise += t.paise
+  })
+  return {indexes,paise}
+}
+
+function filterLedger(c) {
+  const {report} = c.data
+  const {indexes,paise} = transferSelection(report,c)
+  for (const row of c.el.querySelectorAll('.transfer')) row.hidden = !indexes.has(Number(row.dataset.trace))
+  c.el.querySelector('[data-subtotal]').textContent = indexes.size
+    ? indexes.size+' of '+report.transfers.length+' shown · '+money(paise)+' in view'
+    : 'No counted transfers in this view.'
+}
+
 function ledger(c) {
   const {report} = c.data
+  const options = {'':'All results',remainder:'Other or unverified', ...verdicts}
   return html`<section class="block timeline">
     <div class="bar"><h3>Counted transfers</h3>
       <label><input type="checkbox" data-flag ${c.flagOnly?'checked':''}> Flagged only</label></div>
-    ${report.transfers.filter(t=>!c.flagOnly || t.flagged).length ? '' : html`<p>No counted transfers in this view.</p>`}
-    ${report.transfers.map((t,i)=>c.flagOnly && !t.flagged ? '' : html`
+    <div class="filters">
+      <input type="search" aria-label="Find ID or booking date, case sensitive" placeholder="ID or YYYY-MM-DD" value="${c.query}" data-query autocomplete="off" spellcheck="false">
+      <select data-filter aria-label="Filter by evidence result">
+        ${Object.entries(options).map(([value,label])=>html`<option value="${value}" ${c.filter===value?'selected':''}>${label}</option>`)}
+      </select>
+    </div>
+    <small data-subtotal aria-live="polite"></small>
+    ${report.transfers.map((t,i)=>html`
       <button class="transfer" data-trace="${i}">
         <span class="date"><b>${t.flagged?'⚑ ':''}${t.transactionId}</b><small>${t.date}</small></span>
         <span><b>${t.senderId}</b><small>${namesFor(c.data,t).join(', ') || 'No display name'}</small></span>
@@ -695,7 +726,8 @@ function render(c) {
     <div role="status">${c.busy||''}</div>
     ${c.data ? outcome(c) : intake(c)}`.value
   c.el.setAttribute('aria-busy',String(Boolean(c.busy)))
-  if (c.busy) c.el.querySelectorAll('button,input').forEach(el=>el.disabled=true)
+  if (c.data) filterLedger(c)
+  if (c.busy) c.el.querySelectorAll('button,input,select').forEach(el=>el.disabled=true)
   watchDeadline(c)
   if (focus && !c.busy) c.el.focus({preventScroll:true})
   compare()
@@ -760,9 +792,17 @@ function setup(c) {
     if (e.target.files?.length) readFile(c,e.target.files[0])
     if (e.target.hasAttribute('data-flag')) {
       c.flagOnly = e.target.checked
-      render(c)
-      c.el.querySelector('[data-flag]').focus({preventScroll:true})
+      filterLedger(c)
     }
+    if (e.target.hasAttribute('data-filter')) {
+      c.filter = e.target.value
+      filterLedger(c)
+    }
+  })
+  c.el.addEventListener('input',e=>{
+    if (!e.target.hasAttribute('data-query')) return
+    c.query = e.target.value
+    filterLedger(c)
   })
   c.el.addEventListener('dragover',e=>{e.preventDefault(); c.el.classList.add('over')})
   c.el.addEventListener('dragleave',e=>{if(!c.el.contains(e.relatedTarget)) c.el.classList.remove('over')})
@@ -784,8 +824,8 @@ function setup(c) {
       return open('Case '+c.slot+' · Transfer evidence',trace(data,t))
     }
     if (act==='new') {
-      const {data,draft,name,denied,unknown,flagOnly} = c
-      c.previous = {data,draft,name,denied,unknown,flagOnly}
+      const {data,draft,name,denied,unknown,flagOnly,filter,query} = c
+      c.previous = {data,draft,name,denied,unknown,flagOnly,filter,query}
       setDraft(c,draft,name)
       render(c)
     }

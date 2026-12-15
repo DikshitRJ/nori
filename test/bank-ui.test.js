@@ -260,3 +260,20 @@ test('file check compares exact export bytes locally and rejects oversized selec
   assert.ok(view({applied:true}).includes(digest))
   assert.doesNotMatch(view({applied:false}),/Check saved report/)
 })
+
+import {transferSelection} from '../public/bank/app.js'
+
+test('ledger filters intersect evidence status and ID while preserving report totals and trace indexes', () => {
+  const packet = sample('decoy')
+  packet.flaggedIds.shift()
+  const report = review(packet)
+  const original = structuredClone(report)
+  const select = fields => transferSelection(report,fields)
+  assert.equal(select({}).paise,16000000)
+  assert.deepEqual(select({filter:'remainder'}),{indexes:new Set([3]),paise:4000000})
+  assert.equal(select({flagOnly:true,query:'O1'}).paise,8000000)
+  assert.equal(select({query:'O1',filter:'missing_owner'}).paise,0)
+  assert.equal(select({query:'o1'}).indexes.size,0)
+  assert.equal(select({query:' 2026-12-15 '}).paise,4000000)
+  assert.deepEqual(report,original)
+})
