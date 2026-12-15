@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { createBankStore } from '../src/bank/store.ts';
+import { registerReport } from '../eval/bank-register.ts';
+
+const sample = (name: string) => readFileSync(new URL('../examples/bank/' + name + '.json', import.meta.url), 'utf8');
+const start = Date.parse('2026-12-02T12:00:00Z');
+
+function register(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), 'nori-workload-'));
+  const path = join(dir, 'register.sqlite');
+  let time = start;
+  const store = createBankStore(path, () => time);
+  t.after(() => {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  function submit(name: string, decision?: 'deny' | 'submit') {
+    const handle = store.load(sample(name));
+    const p = store.preview(handle, store.view(handle).report.actions[0].id);
+    if (decision) store[decision](handle, p.proposalId);
+    return handle;
+  }
+  return { path, store, submit, advance(ms: number) { time += ms; } };
+}
+
+test('the control report partitions cases exactly at the preview deadline', t => {
+  const { path, store, submit, advance } = register(t);
+  store.load(sample('ordinary'));
+  submit('ordinary', 'submit');
+  submit('conflict', 'submit');
+  submit('decoy', 'deny');
+  submit('decoy');
+  advance(1);
+  submit('ordinary');
+  const before = readFileSync(path);
+  const r = registerReport(path, start + 600000);
+  assert.equal(r.cases, 6);
+  for (const status of Object.values(r.byStatus)) assert.equal(status.cases, 1);
+  assert.deepEqual(r.filed, { cases: 2, partialCases: 1, ledgerPaise: '28000000',
+    familyPaise: '28000000', unattributedPaise: '0' });
+  assert.deepEqual(r.unfiled, { cases: 4, partialCases: 0, ledgerPaise: '64000000',
+    familyPaise: '56000000', unattributedPaise: '8000000' });
+  assert.equal(r.byStatus.expired.unattributedPaise, '4000000');
+  assert.equal(r.byStatus.unresolved.partialCases, 1);
+  assert.equal(registerReport(path, start + 600001).byStatus.expired.cases, 2);
+  assert.throws(() => registerReport(path, start), /precedes/);
+  assert.deepEqual(readFileSync(path), before);
+});
+
+test('empty registers report zero workload and zero exact paise', t => {
+  const { path } = register(t);
+  const r = registerReport(path, start);
+  assert.equal(r.cases, 0);
+  assert.equal(r.filed.ledgerPaise, '0');
+  assert.equal(r.unfiled.ledgerPaise, '0');
+});

@@ -6,7 +6,8 @@ import { verifiedCase } from '../src/bank/store.ts';
 
 // Read one committed view of an existing file. No server, migrations, session
 // credentials, model calls or writing connection are needed.
-export function checkRegister(path: string, anchor?: string) {
+type CaseReader = (record: ReturnType<typeof verifiedCase>) => void;
+export function checkRegister(path: string, anchor?: string, visit?: CaseReader) {
   if (!statSync(path).isFile()) throw new Error('Expected a register file.');
   const db = new DatabaseSync(path, { readOnly: true });
   try {
@@ -24,6 +25,7 @@ export function checkRegister(path: string, anchor?: string) {
       counts.cases++;
       counts.events += entries.length;
       counts[snapshot.preview ? snapshot.receipt.status : 'loaded']++;
+      visit?.({ snapshot, entries });
     }
     const fingerprint = hash.digest('hex');
     if (anchor !== undefined && fingerprint !== anchor) throw new Error('Register fingerprint mismatch.');
