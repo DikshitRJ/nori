@@ -1,0 +1,71 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { randomUUID } from 'node:crypto';
+import { createApp } from '../src/server.js';
+import { task } from '../src/workflow.js';
+
+async function fixture(t, options) {
+  const server = createApp(options);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const get = path => fetch(origin + path);
+  const post = (path, body, headers = {}) => fetch(origin + path, {
+    method: 'POST', headers: { 'content-type': 'application/json', ...headers },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+  const sample = await (await get('/examples/ordinary.json')).json();
+  return { get, post, sample };
+}
+
+test('invalid input stops before session creation', async t => {
+  const { get, post, sample } = await fixture(t, {
+    token: randomUUID(), launch: t.mock.fn(() => assert.fail('unexpected turn')),
+  });
+  const send = (body, headers) => post('/api/cases', body, headers);
+  assert.equal((await send('{')).status, 400);
+  assert.equal((await send(' '.repeat(65537))).status, 413);
+  assert.equal((await send(sample, { 'content-type': 'text/plain' })).status, 415);
+  assert.equal((await send(sample, { origin: 'https://example.invalid' })).status, 403);
+  assert.equal((await send({ ...sample, claims: [] })).status, 422);
+  assert.equal((await get('/src/server.js')).status, 404);
+  const page = await get('/');
+  assert.equal(page.headers.get('cache-control'), 'no-store');
+  assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+});
+
+test('practice denial changes nothing and duplicate approval returns one receipt', async t => {
+  const { post, get, sample } = await fixture(t);
+  assert.equal((await post('/mcp', {})).status, 404);
+  const { caseId, preview } = await (await post('/api/cases', sample)).json();
+  const decide = decision => post('/api/decision', { decision, caseId, proposalId: preview.proposalId });
+  assert.equal((await (await decide('deny')).json()).receipt.applied, false);
+  const receipt = (await (await decide('approve')).json()).receipt;
+  assert.equal(receipt.verifiedPaise, 80000);
+  assert.deepEqual((await (await decide('approve')).json()).receipt, receipt);
+  assert.deepEqual((await (await get('/api/cases/' + caseId)).json()).receipt, receipt);
+  assert.equal((await decide('deny')).status, 409);
+});
+
+test('live mode starts one fixed turn, blocks local approval and protects MCP', async t => {
+  const token = randomUUID();
+  const launch = t.mock.fn(async () => ({ agentUrl: 'http://127.0.0.1:18891/sessions/demo' }));
+  const { get, post, sample } = await fixture(t, { token, launch });
+  const loaded = await (await post('/api/cases', sample)).json();
+  const { caseId, preview, agentUrl } = loaded;
+  assert.ok(!JSON.stringify(loaded).includes(token));
+  assert.deepEqual(launch.mock.calls[0].arguments, [task + '\nCase ID: ' + caseId]);
+  assert.equal((await post('/api/decision', {
+    caseId, proposalId: preview.proposalId, decision: 'approve',
+  })).status, 403);
+  const latest = await (await get('/api/cases/' + caseId)).json();
+  assert.equal(latest.receipt.applied, false);
+  assert.equal(latest.agentUrl, agentUrl);
+  assert.equal(launch.mock.callCount(), 1);
+  const rpc = { jsonrpc: '2.0', id: 1, method: 'tools/list' };
+  assert.equal((await post('/mcp', rpc)).status, 401);
+  const authorized = await post('/mcp', rpc, { authorization: 'Bearer ' + token });
+  assert.equal((await authorized.json()).result.tools.length, 6);
+});
