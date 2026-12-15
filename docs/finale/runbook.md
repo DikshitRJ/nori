@@ -4,8 +4,8 @@ Use one pinned commit, one configured model and one bank ontology backend on the
 
 ## Prepare
 
-1. Follow the [live setup](../../README.md#run-the-live-demo). Check the pinned model is installed and the TrueForge runtime starts on loopback. To rehearse Rust, add the wasm32-unknown-unknown Rust target, run `npm run build:ontology`, and prefix the live command with `NORI_BANK_ONTOLOGY=rust`.
-2. Run `npm test` and `npm run score` in the selected configuration. Record the commit, Node/TrueForge versions, Ollama model ID and selected backend. Check the [public fixtures and judge rubric](../bank-rubric.md) on the same commit.
+1. Follow the [live setup](../../README.md#run-the-live-demo). For Gateway, run `npm run setup:gateway` in a local terminal, then `NORI_BANK_ONTOLOGY=rust npm run live:gateway`. Check the chosen model and Gateway access; TrueForge starts on loopback. To rehearse Rust, add the wasm32-unknown-unknown Rust target, run `npm run build:ontology`, and prefix the live command with `NORI_BANK_ONTOLOGY=rust`.
+2. Run `npm test` and `npm run score` in the selected configuration. Record the commit, Node/TrueForge versions, Gateway model ID and selected backend. Check the [public fixtures and judge rubric](../bank-rubric.md) on the same commit.
 3. Have a teammate create two new synthetic files from the rubric. Open independent sessions with the fixed instruction. Verify ordinary totals and citations, then verify that a hard case holds its unsupported attribution or flags its contradictory ledger rows.
 4. Use TrueForge **Approve once** for the ordinary report and **Deny** for the second. Capture each terminal session state, exact proposal ID, the approved receipt ID or absence of one, and elapsed time. A model message alone is insufficient evidence of filing.
 5. Keep the registry, desk and TrueForge ports on loopback. Keep a backup recording and local copies of the [brief](brief.pdf), [slides](slides.pdf) and rubric. A recording has a lower live score under the brief.
@@ -17,3 +17,7 @@ Use one pinned commit, one configured model and one bank ontology backend on the
 - The PDF test figures are deterministic results. Add live timing or accuracy figures only after a successful rehearsal. The PDFs name the configured model and the current limits rather than promising production performance.
 
 No separate admin-assigned issue was visible in Nori during preparation. Record any task supplied by the team lead with an owner, acceptance check and target PR before release selection.
+
+## Gateway credit budget
+
+Use the offline scorer for routine testing. Run one ordinary TrueForge case, inspect actual Gateway usage, then run one hard case if the first succeeds. Leave funds for the live event. Confirm the model ID in the brief matches the release configuration.
