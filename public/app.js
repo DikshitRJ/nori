@@ -68,7 +68,7 @@ document.querySelectorAll('[data-slot]').forEach(btn => {
 
 function editor(active) {
   return html`
-    <div class="grid">
+    <div class="grid editor">
       <section class="card pad stack">
         <div class="between">
           <h2><label for="batch">Batch input</label></h2>
@@ -92,7 +92,7 @@ function editor(active) {
               stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 15V3M6 9l6-6 6 6M4 14v6h16v-6"/>
             </svg>
-            Drop a JSON file or browse
+            Drop JSON or browse · 64 KiB max
           </button>
           <input type="file" id="file" accept=".json,application/json" hidden>
           <div class="sample-list">
@@ -102,9 +102,9 @@ function editor(active) {
             </button>`)}
           </div>
         </section>
-        <section class="card pad">
+        <section class="card pad schema">
           <h3>Input format</h3>
-          <p id="schema" class="muted">One account, 1–30 claims and up to 30 bank rows. Use unique IDs, ISO dates and 12-digit references as text. A claim can have a null reference. Use CREDIT or REVERSAL for bank rows.</p>
+          <p id="schema" class="muted">One INR account, 1–30 claims and up to 30 bank rows. Use unique IDs, ISO dates and 12-digit references as text. A claim can have a null reference. Use CREDIT or REVERSAL for bank rows.</p>
         </section>
       </aside>
     </div>`
@@ -193,7 +193,7 @@ function results(active) {
   const {batch, view} = active
   return html`
     <div class="between">
-      <p class="muted"><b>${active.loadedName}</b> · ${batch.from}${batch.from === batch.to ? '' : ' – ' + batch.to}</p>
+      <p class="muted filename"><b>${active.loadedName}</b> · ${batch.from}${batch.from === batch.to ? '' : ' – ' + batch.to}</p>
       <div class="actions">
         <button data-act="edit">Edit input</button>
         <button data-act="refresh">Refresh register</button>

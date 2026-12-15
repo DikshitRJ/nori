@@ -16,7 +16,8 @@ button.primary { background:var(--accent); color:white; border-color:var(--accen
 button.primary:hover:enabled { background:var(--deep) }
 :focus-visible { outline:3px solid #1b67d4; outline-offset:3px }
 .skip { position:fixed; left:1rem; top:-5rem; background:white; padding:.75rem }
-.skip:focus { top:.5rem }
+.skip:focus-visible { top:.5rem; z-index:2 }
+.skip:not(:focus-visible) { clip-path:inset(100%) }
 .wrap { max-width:1256px; padding:0 clamp(16px,4vw,52px); margin:auto }
 header { background:var(--deep); color:white }
 .header-inner,.intro,.between,.actions,.brand,.mode,.switch { display:flex; align-items:center; gap:12px }
@@ -73,7 +74,8 @@ details[open] > summary::after { transform:rotate(225deg) }
 .proof { background:#f4f8f5; margin:0 16px 16px; padding:13px 16px; font-size:.89rem; border-radius:10px }
 .proof p { padding-bottom:8px; overflow-wrap:anywhere }
 .proof .delta { border-top:1px solid var(--line); padding:8px 0 0; margin-top:6px; font-weight:600; color:var(--amber) }
-.source { display:grid; grid-template-columns:1fr 1fr 1.12fr auto; gap:8px; padding:5px 0; font-size:.83rem; overflow-wrap:anywhere; align-items:center }
+.source { display:grid; grid-template-columns:1fr 1fr 1.12fr minmax(0,1fr); gap:8px; padding:5px 0; font-size:.83rem; overflow-wrap:anywhere; align-items:center }
+.source > :last-child { text-align:right }
 .statement summary { list-style:none; display:flex; align-items:center; justify-content:space-between; padding:18px 22px; font-size:1.1rem; font-weight:600; letter-spacing:-.03em }
 .statement-body { padding:0 22px 14px }
 .statement-row { padding:10px 0; margin-top:8px; border-top:1px solid var(--line); overflow-wrap:anywhere }
@@ -90,12 +92,10 @@ details[open] > summary::after { transform:rotate(225deg) }
   .grid { grid-template-columns:minmax(0,1fr) }
   .sample-list { grid-template-columns:repeat(3,1fr) }
   .drop { padding:14px }
-  .editor { display:flex; flex-direction:column }
-  .editor aside { order:-1; width:100% }
-  .editor > section { width:100% }
-  .editor aside .card:last-child { display:none }
+  .editor aside { display:contents }
+  .editor aside .card:first-child { grid-row:1 }
   .sample small { display:none }
-  textarea { height:270px }
+  textarea { height:clamp(175px,30vh,270px) }
 }
 @media (max-width: 650px) {
   .brand { font-size:1.15rem; gap:8px }
@@ -112,6 +112,8 @@ details[open] > summary::after { transform:rotate(225deg) }
   .summary > div:last-child { grid-column:1/-1; display:flex; align-items:center; gap:10px; flex-wrap:wrap; border:0 }
   .summary > div:last-child strong { font-size:1rem; margin:0 }
   .formula { font-size:.69rem }
+  .drop { flex-direction:row; padding:11px 3px; font-size:.82rem }
+  .drop svg { width:23px }
   .sample-list { gap:5px }
   .sample { padding:7px 3px; justify-content:center; font-size:.81rem }
   .sample > span + span { display:none }
