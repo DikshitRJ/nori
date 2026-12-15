@@ -31,6 +31,8 @@ export async function startRuntime() {
     cwd: home, stdio: 'ignore',
     env: {
       HOME: home, PATH: process.env.PATH, HOST: '127.0.0.1',
+      // Concurrent local sessions can queue behind a long inference.
+      MODEL_HTTP_HEADERS_TIMEOUT_MS: '120000',
       SQLITE_PATH: join(home, 'session.db'), OUTBOUND_URL_ALLOWED_HOSTS: '["127.0.0.1"]',
     },
   });
