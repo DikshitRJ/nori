@@ -3,6 +3,9 @@ import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createBankClient } from '../src/bank/client.ts';
+import { createBankStore } from '../src/bank/store.ts';
 import { readLocal } from '../src/bank/client-http.ts';
 
 async function endpoint(t: TestContext, listener: RequestListener) {
@@ -47,4 +50,39 @@ test('a stalled JSON body remains subject to the original request deadline', asy
     res.write('{"pending":');
   });
   await assert.rejects(readLocal(url, AbortSignal.timeout(100)), { code: 'timeout' });
+});
+
+test('ambiguous transport JSON cannot override an earlier field or round money', async t => {
+  for (const text of ['{"live":false,"live":true}', '{"paise":4000000.0000000001}']) {
+    const url = await endpoint(t, (_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(text);
+    });
+    await assert.rejects(readLocal(url, AbortSignal.timeout(3000)), { code: 'invalid' });
+  }
+});
+
+test('reject added preview fields, shifted inputs and unsupported attributions on readback', async t => {
+  const source = readFileSync(new URL('../examples/bank/decoy.json', import.meta.url), 'utf8');
+  const db = createBankStore();
+  t.after(() => db.close());
+  const handle = db.load(source);
+  db.preview(handle, 'missing_owner');
+  const original = { ...db.view(handle), live: false, exportDigest: null };
+  let response = original;
+  const url = await endpoint(t, (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(response));
+  });
+  const client = createBankClient({ port: Number(new URL(url).port) });
+  await client.resume(handle, source);
+  response = structuredClone(original);
+  Object.assign(response.preview!, { hidden: 'unsupported message' });
+  await assert.rejects(client.resume(handle, source), /preview/);
+  response = structuredClone(original);
+  response.report.transfers[3].verdict = 'family';
+  await assert.rejects(client.resume(handle, source), /original case/);
+  response = structuredClone(original);
+  response.packet.credits[3].senderId = 'AC1';
+  await assert.rejects(client.resume(handle, source), /original case/);
 });

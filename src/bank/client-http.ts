@@ -49,7 +49,12 @@ export async function readLocal(url: string, signal: AbortSignal, upload?: Uploa
     try {
       const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
       // Preserve the exact bytes for canonical export verification.
-      return url.endsWith('/filing.json') ? text : JSON.parse(text);
+      if (url.endsWith('/filing.json')) return text;
+      const data = JSON.parse(text);
+      // The local desk always serializes with JSON.stringify. Reject duplicate
+      // control fields and numeric tokens rounded during parsing.
+      if (JSON.stringify(data) !== text) throw new BankClientError('invalid');
+      return data;
     } catch {
       throw new BankClientError('invalid');
     }

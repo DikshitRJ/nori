@@ -3,10 +3,11 @@ import { isDeepStrictEqual } from 'node:util';
 import { verifyFiling } from './verify.ts';
 import { filing } from './filing.ts';
 import { readLocal } from './client-http.ts';
-export { BankClientError } from './client-http.ts';
 import { parsePacket } from './parse.ts';
 import { review } from './engine.ts';
 import { sha, type Snapshot } from './store.ts';
+
+export { BankClientError } from './client-http.ts';
 
 type Settings = { live?: boolean; port?: number; timeoutMs?: number };
 type Observation = Snapshot & { live: boolean; uncertain?: boolean; exportDigest: string | null };
@@ -33,18 +34,21 @@ function evidence(source: string, live: boolean, handle: string, response: Obser
   if (preview !== null) {
     const action = report.actions[0];
     const status = action.id === 'review' ? 'documented' : 'unresolved';
-    if (!preview || preview.digest !== digest || preview.status !== status ||
-        !uuid.test(preview.proposalId) || preview.proposalId === handle ||
-        !/^[a-f0-9]{64}$/.test(preview.reportDigest) ||
-        !Number.isFinite(Date.parse(preview.expiresAt)) || !isDeepStrictEqual(preview.action, action)) {
+    const { proposalId, reportDigest, expiresAt } = preview ?? {};
+    if (typeof proposalId !== 'string' || !uuid.test(proposalId) || proposalId === handle ||
+        typeof reportDigest !== 'string' || !/^[a-f0-9]{64}$/.test(reportDigest) ||
+        typeof expiresAt !== 'string' || !Number.isFinite(Date.parse(expiresAt)) ||
+        new Date(expiresAt).toISOString() !== expiresAt ||
+        !isDeepStrictEqual(preview, { proposalId, reportDigest, expiresAt, digest, status, action })) {
       throw new Error('Invalid bank preview.');
     }
   }
   if (receipt?.applied === true) {
     const artifact = JSON.stringify(filing(response, live));
-    if (!uuid.test(receipt.reportId) || !uuid.test(receipt.receiptId) ||
-        new Set([handle, receipt.proposalId, receipt.reportId, receipt.receiptId]).size !== 4 ||
-        sha(artifact) !== exportDigest) throw new Error('Inconsistent bank filing.');
+    if (!exportDigest || receipt.reportId === handle || receipt.receiptId === handle) {
+      throw new Error('Inconsistent bank filing.');
+    }
+    verifyFiling(source, artifact, exportDigest);
   } else if (exportDigest !== null || !isDeepStrictEqual(receipt, { applied: false, status: 'pending' }) &&
       !(preview && isDeepStrictEqual(receipt, { applied: false, status: 'denied' }))) {
     throw new Error('Inconsistent unfiled case.');
