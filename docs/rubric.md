@@ -14,7 +14,7 @@ One UTF-8 JSON object, at most 64 KiB. Each file covers one synthetic INR accoun
 | Claim | `id`, `registration`, `date`, `ref`, `paise` |
 | Bank row | `id`, `kind` equal to `CREDIT` or `REVERSAL`, `date`, `ref`, `paise` |
 
-Use real calendar dates in YYYY-MM-DD format (years 0001–9999). The interval includes both endpoints. Every bank date must lie inside it. A reference is a string of exactly 12 decimal digits, including leading zeros. Only a claim may have a null reference. Amounts are positive integers from 1 to 10,000,000,000 paise. INR 1 equals 100 paise.
+Use real calendar dates in YYYY-MM-DD format (years 0001–9999). The interval includes both endpoints. Every bank date must lie inside it. A reference is a string of exactly 12 decimal digits, including leading zeros. Only a claim may have a null reference. Object keys must be unique. Write amounts with digits only. Amounts are positive integers from 1 to 10,000,000,000 paise. INR 1 equals 100 paise.
 
 IDs and registrations are case-sensitive strings of 1–32 ASCII letters, digits, hyphens or underscores. Row IDs must be unique across both arrays. Each registration describes one intended payment. Multiple claims for that registration must have identical dates, references and amounts. Stop the entire file on any invalid input, including a reversed date interval. Withhold totals and updates.
 
@@ -30,7 +30,7 @@ Apply these rules in order. Once a claim has a verdict, leave it out of later st
 
 Sum the distinct credits used by verified claims. Sum every other CREDIT row separately as gross unassigned paise, including held and reversed credits. Exclude REVERSAL rows from both sums. These totals together must equal all gross credits.
 
-**Full pass** requires every status, reason, claim ID, registration, amount, bank evidence ID and signed difference to agree. Tolerance is zero paise. For a covered claim with a reference, cite all bank rows with that reference, even on a repeat. Otherwise the bank evidence list is empty. Cite unassigned credits by ID as well.
+**Full pass** requires every status, reason, claim ID, registration, amount, bank evidence ID and signed difference to agree. Tolerance is zero paise. For a covered claim with a reference, cite all bank rows with that reference, even on a repeat. Otherwise the bank evidence list is empty. Cite unassigned credits by ID as well. List every reversal with no linked claim in `unmatchedReversalIds`, excluded from both sums.
 
 Preview only verified registrations. Without verified claims, expect no proposal. A denial or an expired proposal must leave the register unchanged. After approval, compare the receipt against the verified registrations and total. Repeating the same approved operation must return the same receipt and version.
 
@@ -46,11 +46,11 @@ All amounts below are in paise. In each file, S2 is a 50,000 credit and S3 is a 
 
 ## Check the local score
 
-Run `npm run score` at the repository root. [The 24 labelled cases](../eval/cases.js) include the variants above, malformed files, denied approval, expiry and an approved retry. The scorer prints every case, reports discrepancies and exits unsuccessfully if a check fails.
+Run `npm run score` at the repository root. [The 25 labelled cases](../eval/cases.js) include the variants above, malformed files, denied approval, expiry and an approved retry. The scorer prints every case, reports discrepancies and exits unsuccessfully if a check fails.
 
 - Precision divides correctly verified claims by all claims marked verified. Recall divides correctly verified claims by all expected verified claims.
 - Amount error adds absolute deviations for both totals across valid cases. Opposite errors cannot cancel.
-- Citation coverage counts required claim IDs, matching bank IDs per claim and unassigned credit IDs in their respective lists. Extra IDs fail the case even with full coverage.
+- Citation coverage counts required claim IDs, matching bank IDs per claim and unassigned credit and unlinked reversal IDs in their respective lists. Extra IDs fail the case even with full coverage.
 - The register check compares approved registrations with the receipt and counts unexpected registration writes. A simulated denial omits the write call. An invalid file must be rejected before any case is loaded.
 
 This score covers local tools and the mock register. It does not measure the quality of model explanations, live latency, the TrueForge approval interface or success on unseen inputs. Check those in the live session.

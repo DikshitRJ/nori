@@ -9,7 +9,7 @@ const BankStatementDashboard = ({ data, ...props }) => {
     <div className="actions">
       {['transactions','fields'].map(key=><button key={key}
         aria-pressed={activeView===key} onClick={()=>setActiveView(key)}>
-        {key==='transactions'?'Monthly observations':'All fields'}</button>)}
+        {key==='transactions'?'Credits and balances':'All fields'}</button>)}
     </div>
     {activeView==='fields' ? <DocumentDetailsDashboard data={data} {...props}/> :
       fields.map(key=><div key={key}>

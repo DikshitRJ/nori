@@ -1,4 +1,4 @@
-"""LoanLens bank averages over already aggregated monthly observations."""
+"""LoanLens bank averages over individual credits and monthly balances."""
 from ..utils import indicator, ratio
 
 
@@ -6,7 +6,7 @@ class BankStatementKPIs:
     def calculate(self, statement):
         results = []
         for field, key, label in (
-            ("creditsCents", "averageCredit", "Average monthly credits"),
+            ("creditsCents", "averageCredit", "Average listed credit"),
             ("balancesCents", "averageBalance", "Average monthly balance"),
         ):
             months = statement[field]

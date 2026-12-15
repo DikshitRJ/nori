@@ -37,8 +37,10 @@ The live endpoint uses [MCP Streamable HTTP](https://modelcontextprotocol.io/spe
 
 [The trace check](../src/trace.js) compares the case, match report, preview and receipt. For an approved update, it checks that the native pause and approval refer to the same tool call, that the tool result follows approval, and that the agent separately read back the receipt. A completed turn can still lack a summary or a complete approval path. Inspect the underlying session. This check cannot grade free-text explanations or prove who clicked a button.
 
-The digest is SHA-256 of the parsed JSON serialized with JavaScript’s JSON.stringify. It identifies the loaded snapshot, including property order. Whitespace outside strings is ignored. Different uploads still have different case IDs. Compare the case and proposal IDs on the desk with the native tool request.
+The digest is SHA-256 over the submitted UTF-8 JSON text. Whitespace and property order matter. Field pointers give one-based lines and columns in the submitted text. Tabs count as one column. Different uploads still have different case IDs. Compare the case and proposal IDs on the desk with the native tool request.
 
 If anything times out, check the receipt and session before considering further action. Never infer a write from a tool request. A missing or expired receipt is insufficient evidence of success. If a tool’s answers and the model’s explanation differ, pause the decision and inspect the cited rows.
 
 The demo trusts the local TrueForge process. The host is bound to loopback with no multi-user authentication. The generated connector credential lives in the dedicated runtime for this run. A normal shutdown clears the temporary database. A forced process kill can leave temporary files. Do not expose the demo through a public tunnel.
+
+For dense conflicts the MCP transport can factor repeated lists and reasons into shared dictionaries. Resolve bankIdsRef and reasonRef using the dictionaries before reading a verdict. The desk always renders expanded evidence. The [stress test](../test/compact.test.js) checks reconstruction.

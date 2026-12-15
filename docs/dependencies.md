@@ -1,6 +1,6 @@
 # Dependencies and reuse
 
-The finance code uses Node built-ins and browser APIs. The three JSON files and the labelled cases use synthetic data. The source-location walker below is adapted from a cloned library. No third-party datasets, bank exports, external fonts or other teams’ submissions are included.
+The two desks use six synthetic JSON examples and synthetic tests. The cloned LoanLens application and JSON source mapper are adapted below. No third-party applicant data or bank exports are included.
 
 | Component | Use | License and upstream |
 | --- | --- | --- |
@@ -8,6 +8,12 @@ The finance code uses Node built-ins and browser APIs. The three JSON files and 
 | TrueForge 0.189.0 | External agent runtime, REST session API, MCP client, native approval and session UI | [TrueFoundry, MIT](https://github.com/truefoundry/trueforge/blob/v0.189.0/LICENSE) · [notice](../notices/TrueForge-MIT.txt) · [npm release](https://www.npmjs.com/package/@truefoundry/trueforge/v/0.189.0) |
 | Ollama 0.34.2 | Local OpenAI-compatible provider for TrueForge | [MIT](https://github.com/ollama/ollama/blob/v0.34.2/LICENSE) · [API](https://docs.ollama.com/api/openai-compatibility) |
 | Qwen3.5 9B, Q4_K_M | Local model for tool selection and explanations | [Apache 2.0 model card](https://huggingface.co/Qwen/Qwen3.5-9B) · [Ollama distribution](https://ollama.com/library/qwen3.5:9b) |
+
+## LoanLens application
+
+[LoanLens](../loanlens/ORIGIN.md), copyright 2025 LoanLens, is used under its [MIT license](../loanlens/LICENSE). The [Python services](../loanlens/backend/PORT.md) run with the standard library on [Python 3](https://docs.python.org/3/license.html), tested with 3.14.7. The interpreter is external.
+
+[React and React DOM 19.2.3](https://github.com/facebook/react/blob/v19.2.3/LICENSE) and Scheduler use the [same MIT notice](../notices/React-MIT.txt). [esbuild 0.27.2](https://github.com/evanw/esbuild/blob/v0.27.2/LICENSE.md) and its platform package are MIT licensed, with [notice here](../notices/esbuild-MIT.txt). The [lockfile](../loanlens/frontend/package-lock.json) pins the UI build inputs. The compiled assets and installed modules are local build products.
 
 ## Source locations
 

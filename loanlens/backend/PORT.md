@@ -24,7 +24,7 @@ The following paths sit under `service/loan_core`. The six KPI processors live i
 
 | Module | Reuse and changes |
 | --- | --- |
-| [bank_statement_kpi.py](src/service/loan_core/document_kpi_logic/bank_statement_kpi.py) | Adapts monthly averages from lines 132–138 and 169–183 to monthly observations in integer cents. No missing periods are filled in. |
+| [bank_statement_kpi.py](src/service/loan_core/document_kpi_logic/bank_statement_kpi.py) | Adapts monthly averages from lines 132–138 and 169–183 to individual credits and monthly balances in integer cents. No missing periods are filled in. |
 | [salary_kpi.py](src/service/loan_core/document_kpi_logic/salary_kpi.py) | Adapts current gross, net and pay age from lines 35–47. Derives deductions by subtraction and uses the supplied as-of date. |
 | [credit_report_kpi.py](src/service/loan_core/document_kpi_logic/credit_report_kpi.py) | Retains the ScoreBands thresholds and method from lines 9–27 and constructor from lines 39–40. Reports debt and event totals separately. |
 | [tax_statement_1040_kpi.py](src/service/loan_core/document_kpi_logic/tax_statement_1040_kpi.py) | Adapts annual income divided by twelve and the taxable share from lines 23–53. The denominator must be positive. Removes assumed tax rates. |
