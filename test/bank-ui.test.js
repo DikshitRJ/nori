@@ -55,3 +55,20 @@ test('comparison distinguishes withheld, missing and absent IDs without fabricat
   assert.equal(lineSummary(row(sample('conflict'))), 'Withheld · Flagged')
   assert.equal(lineSummary(row(sample('decoy'))), 'Owner missing · ₹40,000.00 · Flagged')
 })
+
+import {consistentUpdate} from '../public/bank/app.js'
+
+test('receipt refresh requires the same case, proposal and decision', () => {
+  const preview = {proposalId:'P1', digest:'input', reportDigest:'report', status:'unresolved'}
+  const pending = {handle:'case',digest:preview.digest,preview,receipt:{applied:false,status:'pending'},live:true}
+  const filed = {...pending,receipt:{...preview,applied:true,reportId:'R',receiptId:'F'}}
+  assert.equal(consistentUpdate({...pending,preview:null},pending),true)
+  assert.equal(consistentUpdate(pending,filed),true)
+  for (const patch of [{handle:'other'},{digest:'wrong'},{live:false},{preview:null},
+    {preview:{...preview,proposalId:'P2'}},{receipt:{...filed.receipt,reportDigest:'wrong'}}]) {
+    assert.equal(consistentUpdate(pending,{...filed,...patch}),false)
+  }
+  assert.equal(consistentUpdate(filed,pending),false)
+  assert.equal(consistentUpdate({...pending,receipt:{applied:false,status:'denied'}},filed),false)
+  assert.equal(consistentUpdate(filed,{...filed,receipt:{...filed.receipt,receiptId:'other'}}),false)
+})

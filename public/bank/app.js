@@ -98,16 +98,36 @@ function run(c) {
   })
 }
 
+// Keep the last confirmed snapshot on a failed refresh. A changed proposal
+// or receipt cannot be presented as a continuation of the original decision.
+export function consistentUpdate(current, next) {
+  if (next.handle !== current.handle || next.digest !== current.digest || next.live !== current.live) return false
+  const {receipt,preview} = next
+  if (current.preview && (!preview || ['proposalId','status','expiresAt','reportDigest'].some(
+    key => current.preview[key] !== preview[key]))) return false
+  if (preview?.digest && preview.digest !== current.digest) return false
+  if (current.receipt.status === 'denied' && receipt.status !== 'denied') return false
+  if (current.receipt.applied && (!receipt.applied || receipt.receiptId !== current.receipt.receiptId ||
+      receipt.reportId !== current.receipt.reportId)) return false
+  if (!receipt.applied) return true
+  return Boolean(preview && receipt.reportId && receipt.receiptId && receipt.digest === current.digest &&
+    receipt.status === preview.status && receipt.proposalId === preview.proposalId &&
+    receipt.reportDigest === preview.reportDigest)
+}
+
 function update(c, decision) {
   const {handle,live,preview,receipt} = c.data
   if (decision && (live || !preview || receipt.applied || c.denied || c.unknown)) return
   perform(c, decision ? 'Checking decision…' : 'Reading receipt…', async () => {
-    if (decision === 'approve') c.unknown = true
+    if (decision) c.unknown = true
     const url = '/api/bank/'+encodeURIComponent(handle)
     const next = decision ? await request(url+'/decision',JSON.stringify({
       proposalId:preview.proposalId, decision
     })) : await request(url)
-    if (next.handle !== handle || next.digest !== c.data.digest) throw new Error('Snapshot mismatch. Inspect the original session.')
+    if (!consistentUpdate(c.data,next)) {
+      c.unknown = true
+      throw new Error('Snapshot or receipt mismatch. Showing the last confirmed state. Inspect the original session.')
+    }
     c.data = next
     if (decision === 'deny') c.denied = true
     c.unknown = false
@@ -282,7 +302,7 @@ function controls(c) {
         <dl>${['reportId','receiptId','proposalId','digest'].map(key=>html`<div>
           <dt>${key}</dt><dd>${receipt[key] || 'Unavailable'}</dd></div>`)}</dl>
       </div>` : denied ? html`<p role="status"><b>Denied.</b> No report filed.</p>` :
-      c.unknown || p?.decision === 'allow' ? html`<p role="alert">Filing unconfirmed. Refresh to read the receipt before taking further action.</p>` :
+      c.unknown || p?.decision === 'allow' ? html`<p role="alert">Decision unconfirmed. Refresh to read the receipt before taking further action.</p>` :
       html`
         ${preview ? html`<p>Proposed status · <b>${preview.status}</b></p>
           <small>Proposal ID · <code>${preview.proposalId}</code></small>
