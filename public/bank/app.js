@@ -52,7 +52,10 @@ async function request(url, body, text = false, requestKey) {
     error.status = response.status
     throw error
   }
-  return text ? response.text() : response.json()
+  if (text) return response.text()
+  const data = await response.json()
+  if (requestKey && response.headers.get('idempotency-replayed')==='true') data.replayed = true
+  return data
 }
 
 function modeLabel(live) {
@@ -102,6 +105,8 @@ export async function submitDraft(c) {
   c.requestKey ??= crypto.randomUUID()
   try {
     const data = await request('/api/bank',c.draft,false,c.requestKey)
+    const bytes = new TextEncoder().encode(c.draft)
+    if (await sha256(bytes) !== data.digest) throw new Error('Input digest mismatch. Check the original packet.')
     c.requestKey = null
     return data
   } catch (error) {
@@ -175,7 +180,7 @@ function update(c, decision) {
       c.unknown = true
       throw new Error('Snapshot or receipt mismatch. Showing the last confirmed state. Inspect the original session.')
     }
-    c.data = next
+    c.data = {...next, replayed:c.data.replayed}
     if (decision === 'deny') c.denied = true
     c.unknown = false
   })
@@ -408,10 +413,14 @@ function fileCheck(digest) {
   </div>`
 }
 
+async function sha256(bytes) {
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))
+  return [...hash].map(byte=>byte.toString(16).padStart(2,'0')).join('')
+}
+
 export async function fileMatches(file,digest) {
   if (file.size > 2*1024*1024) throw new Error('Select a Nori filing up to 2 MiB.')
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))
-  return [...hash].map(byte=>byte.toString(16).padStart(2,'0')).join('')===digest
+  return await sha256(await file.arrayBuffer())===digest
 }
 
 async function verifyFile(c,input) {
@@ -441,7 +450,8 @@ export function controls(c) {
     <div class="bar"><h3>Mock register</h3>${action('refresh','Refresh','quiet')}</div>
     ${live && agentUrl && /^https?:\/\//i.test(agentUrl) ? html`
       <a href="${agentUrl}" target="_blank" rel="noopener noreferrer">Open TrueForge session ↗</a>` : ''}
-    ${uncertain?html`<p role="alert">Session launch unconfirmed. Check TrueForge before continuing. Do not resubmit.</p>`:''}
+    ${c.data.replayed?html`<p role="status">Recovered the existing case after a retry. Refresh its receipt before deciding.</p>`:''}
+    ${uncertain?html`<p role="alert">Session link unconfirmed or expired. Review the register before continuing. Do not resubmit.</p>`:''}
     ${receipt.applied ? html`
       <div class="receipt" role="status">
         <b>Receipt confirmed · ${receipt.status}</b>

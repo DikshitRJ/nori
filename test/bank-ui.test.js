@@ -213,7 +213,7 @@ test('unchanged submission retries retain an opaque key until acceptance or repl
     assert.equal(path,'/api/bank')
     keys.push(options.headers['Idempotency-Key'])
     if (keys.length !== 2) throw new Error('No acknowledgement')
-    return Response.json({handle:'accepted'})
+    return Response.json({handle:'accepted',digest:createHash('sha256').update(options.body).digest('hex')})
   })
   const panel = {}
   setDraft(panel,'{}','draft')
@@ -276,4 +276,19 @@ test('ledger filters intersect evidence status and ID while preserving report to
   assert.equal(select({query:'o1'}).indexes.size,0)
   assert.equal(select({query:' 2026-12-15 '}).paise,4000000)
   assert.deepEqual(report,original)
+})
+
+test('intake verifies submitted UTF-8 bytes and identifies server-recovered cases', async t => {
+  const source = '{"note":"₹"}\r\n'
+  let digest = createHash('sha256').update(source.trim()).digest('hex')
+  t.mock.method(globalThis,'fetch',async ()=>Response.json({digest,receipt:{applied:false}},{
+    headers:{'idempotency-replayed':'true'}
+  }))
+  const panel = {draft:source}
+  await assert.rejects(submitDraft(panel),/digest mismatch/)
+  assert.ok(panel.requestKey)
+  digest = createHash('sha256').update(source).digest('hex')
+  const data = await submitDraft(panel)
+  assert.equal(data.replayed,true)
+  assert.match(controls({data}).value,/Recovered the existing case/)
 })
