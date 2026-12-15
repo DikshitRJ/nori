@@ -6,7 +6,17 @@ import { isDeepStrictEqual as same } from 'node:util';
 import { createBankStore } from '../src/bank/store.ts';
 import { reviewText } from '../src/bank/tools.ts';
 
-const [casesArg = '3000', seedsArg = '1,2,3'] = process.argv.slice(2);
+export function parseFuzzArgs(args: string[]) {
+  const [casesArg = '3000', seedsArg = '1,2,3'] = args;
+  const count = Number(casesArg);
+  const parts = seedsArg.split(',');
+  const seeds = parts.map(Number);
+  if (args.length > 2 || !/^\d+$/.test(casesArg) || count < 1 ||
+      !Number.isSafeInteger(count * seeds.length) ||
+      parts.some((s, i) => !/^\d+$/.test(s) || seeds[i] > 0xffffffff) ||
+      new Set(seeds).size !== seeds.length) return null;
+  return { count, seeds };
+}
 
 let seed = 0;
 const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
@@ -110,36 +120,60 @@ function oracle(p: any) {
     exclusions: exclusions.sort(), firstAction: actions[0] ?? 'review' };
 }
 
-const n = Number(casesArg);
-let failed = 0;
-for (const seedText of seedsArg.split(',')) {
-seed = Number(seedText) >>> 0;
-let fail = 0;
-const t0 = performance.now();
-for (let i = 0; i < n; i++) {
-  const packet = generate();
-  const want = oracle(packet);
-  const store = createBankStore(':memory:');
-  const handle = store.load(JSON.stringify(packet, null, 2));
-  const { report } = store.view(handle);
-  store.preview(handle, report.actions[0].id);
-  const text = reviewText(store.view(handle));
-  const got = {
-    ledger: report.ledgerPaise, family: report.familyPaise, unattributed: report.unattributedPaise, partial: report.partial,
-    verdicts: Object.fromEntries(report.transfers.map((t: any) => [t.transactionId, t.verdict])),
-    missingFlags: report.missingFlags,
-    exclusions: report.exclusions.flatMap((x: any) => x.creditIds.map((id: string) => id + ':' + x.reason)).sort(),
-    firstAction: report.actions[0].id,
-  };
-  const textOk = text.includes(' ' + want.ledger + ' paise') && text.includes('Documented family ' + want.family + ' paise') &&
-    text.includes('Without that link ' + want.unattributed + ' paise');
-  if (!same(got, want) || !textOk) {
-    if (fail++ < 3) console.log('MISMATCH case', i, JSON.stringify({ packet, want, got, textOk }, null, 1));
+type Totals = Pick<ReturnType<typeof oracle>, 'ledger' | 'partial' | 'family' | 'unattributed'>;
+
+// The ledger often equals one of the subtotals. Check the labelled lines so
+// that a correct subtotal cannot mask a wrong or missing counted amount.
+export function matchesTotals(text: string, want: Totals) {
+  const [counted, attribution] = text.split('\n', 2);
+  const label = want.partial ? 'Counted (partial)' : 'Counted';
+  return counted.startsWith(label + ' ' + want.ledger + ' paise [') &&
+    !!attribution?.startsWith('Documented family ' + want.family + ' paise. Without that link ' + want.unattributed + ' paise [');
+}
+
+function runSeed(n: number, initial: number) {
+  seed = initial;
+  let fail = 0;
+  const t0 = performance.now();
+  for (let i = 0; i < n; i++) {
+    const packet = generate();
+    const want = oracle(packet);
+    const store = createBankStore(':memory:');
+    try {
+      const handle = store.load(JSON.stringify(packet, null, 2));
+      const { report } = store.view(handle);
+      const preview = store.preview(handle, report.actions[0].id);
+      const text = reviewText(store.view(handle));
+      const got = {
+        ledger: report.ledgerPaise, family: report.familyPaise, unattributed: report.unattributedPaise, partial: report.partial,
+        verdicts: Object.fromEntries(report.transfers.map(t => [t.transactionId, t.verdict])),
+        missingFlags: report.missingFlags,
+        exclusions: report.exclusions.flatMap(x => x.creditIds.map(id => id + ':' + x.reason)).sort(),
+        firstAction: report.actions[0].id,
+      };
+      const textOk = matchesTotals(text, want);
+      const previewOk = preview.action.id === want.firstAction &&
+        preview.status === (want.firstAction === 'review' ? 'documented' : 'unresolved');
+      if (!same(got, want) || !textOk || !previewOk) {
+        if (fail++ < 3) console.log('MISMATCH case', i, JSON.stringify({ packet, want, got, textOk, previewOk }, null, 1));
+      }
+    } finally {
+      store.close();
+    }
   }
-  store.close();
+  const ms = performance.now() - t0;
+  console.log(`fuzz seed ${initial} · cases ${n} · mismatches ${fail} · ${(ms / n).toFixed(2)} ms/case incl. parse, review, SQLite preview`);
+  return fail;
 }
-const ms = performance.now() - t0;
-failed += fail;
-console.log(`fuzz seed ${seedText} · cases ${n} · mismatches ${fail} · ${(ms / n).toFixed(2)} ms/case incl. parse, review, SQLite preview`);
+
+if (import.meta.main) {
+  const args = parseFuzzArgs(process.argv.slice(2));
+  if (!args) {
+    console.error('Expected a positive integer case count and comma-separated distinct unsigned 32-bit seeds.');
+    process.exitCode = 2;
+  } else {
+    let failed = 0;
+    for (const initial of args.seeds) failed += runSeed(args.count, initial);
+    process.exitCode = failed ? 1 : 0;
+  }
 }
-process.exitCode = failed ? 1 : 0;
