@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Nori — Forge-a-thon finale brief</title>
+<style>
+  @page{size:A4;margin:19mm} body{margin:0;font:14px/1.55 system-ui,sans-serif;color:#152935}
+  h1{font-size:40px;line-height:1;margin:.2em 0}.kicker{color:#176a64;letter-spacing:.13em;text-transform:uppercase;font-weight:700}
+  h2{font-size:17px;margin:1.25em 0 .35em}p{margin:.3em 0}table{border-collapse:collapse;width:100%;margin:.8em 0}
+  th,td{text-align:left;border-bottom:1px solid #d0dbdf;padding:7px 6px} small{color:#435d67}
+</style>
+<p class="kicker">Forge-a-thon finale</p>
+<h1>Nori</h1>
+<p>Inbound transfer review for bank analysts</p>
+<h2>The task</h2>
+<p>An analyst investigating an existing alert needs to tell which credits have documented sender context and where evidence conflicts or is missing. Nori takes a synthetic packet containing the alert, ledger and dated records. It checks exact account IDs, calculates totals in paise and cites the source rows.</p>
+<h2>How it works in TrueForge</h2>
+<p>The agent inspects the case through scoped MCP tools, chooses a supported follow-up and previews a report. Native tool approval is required to file the exact preview in a mock register. Nori verifies the receipt after approval; denial leaves the report unfiled. The optional embedded Rust backend follows typed evidence links inside the Node process.</p>
+<table><thead><tr><th>Synthetic example</th><th>Counted</th><th>Family documented</th><th>Other or unresolved</th></tr></thead><tbody>
+<tr><td>Ordinary</td><td>₹1,60,000</td><td>₹1,60,000</td><td>₹0</td></tr>
+<tr><td>Same name, different account</td><td>₹1,60,000</td><td>₹1,20,000</td><td>₹40,000</td></tr>
+</tbody></table>
+<h2>Evaluation</h2>
+<p>Deterministic benchmark: 29/29 labelled bank cases, 24/24 exact citation sets for valid cases, zero paise error and zero unexpected mock writes. These results do not measure model performance. Native TrueForge behavior is assessed in rehearsal and live judging.</p>
+<h2>Model, reuse and limits</h2>
+<p>The selected model is Claude Haiku 4.5 (tfy-managed/claude-haiku-4-5-20251001) through TrueFoundry Gateway and TrueForge 0.189.0. Local Qwen3.5 9B remains an optional alternative. Nori uses an adapted json-source-map walker and contains separate CreditMatch and MIT-licensed LoanLens workflows. The Rust design draws on NVIDIA Auto Ontology. See repository notices and dependency documentation.</p>
+<p>Nori checks consistency within the supplied packet. A documented relationship does not verify the ultimate source of funds. Nori cannot clear an alert, move money or contact a real bank.</p>
+<p><small>Repository: github.com/rizamohamedt/nori</small></p>
