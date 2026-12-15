@@ -43,4 +43,6 @@ The suite includes date-limited owners and relationships, changes of ownership, 
 | Follow-up | Match the entire set of action IDs and their targeted source IDs or pointers. Free-form prose is outside this measure. |
 | Store | Verify a pending receipt before filing, the packet digest, stored report, submission status and read-back. A denial must have no filing ID. Retry must return the same receipt and report IDs. |
 
+**Rubric fuzz.** Run `npm run fuzz` (`node eval/bank-fuzz.ts [cases] [seeds]`, default 3,000 cases for each of seeds 1, 2 and 3). It generates random packets and checks them against an independent oracle written only from the [rubric](bank-rubric.md); the oracle does not import the review engine. Each case compares the three totals, the partial flag, every transfer verdict, exclusions, missing flags and the first follow-up, and exits non-zero on any mismatch. Measured: 9,000 cases, 0 mismatches. A mutation check that injected 4 separate engine bugs produced 40–1,148 mismatches each, so the oracle detects errors.
+
 These are public development cases, including repeated inputs used for different decisions. The scores measure deterministic tools and local state. Keep independent holdouts, native approval outcomes, timed review comparisons and the three-session repeats in separate results. Never infer them from these fixtures.

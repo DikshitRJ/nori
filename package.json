@@ -11,6 +11,7 @@
     "test": "node --test && python3 -I -B -m unittest discover -s loanlens/backend/tests",
     "start": "node src/server.js",
     "score": "node eval/bank-score.ts && node eval/score.js && node eval/dossiers.js",
+    "fuzz": "node eval/bank-fuzz.ts",
     "setup:forge": "npm install --prefix .live/runtime --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @truefoundry/trueforge@0.189.0",
     "live": "node src/live.js",
     "setup:gateway": "bash scripts/setup-gateway.sh",
