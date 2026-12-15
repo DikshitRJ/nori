@@ -28,7 +28,15 @@ export const agent = {
       type: 'fixed', name: 'ollama/qwen-local',
       params: { temperature: 0, max_tokens: 3000, parallel_tool_calls: false },
     },
-    config: { iteration_limit: 12, ask_user_questions: { enabled: false } },
+    config: {
+      iteration_limit: 12,
+      sandbox: { enabled: false },
+      web_search: { enabled: false },
+      dynamic_sub_agents: { enabled: false },
+      generative_ui: { enabled: false },
+      ask_user_questions: { enabled: false },
+      memory: { enabled: false },
+    },
     mcp_servers: [{ name: 'creditmatch', preload: true, require_approval_for_tools: ['apply_register'] }],
   },
 };
