@@ -127,3 +127,19 @@ test('a bad or reversed clock cannot extend a pending preview', t => {
   time = start + 700000;
   assert.deepEqual(store.submit(handle, proposal.proposalId), filed);
 });
+
+test('a concurrent reader sees one committed case and its corresponding timeline', t => {
+  const { handle, path, store } = fixture(t);
+  const reader = createBankStore(path);
+  t.after(() => reader.close());
+  const proposal = store.preview(handle, 'missing_owner');
+  const pending = reader.inspect(handle);
+  assert.equal(pending.entries.at(-1)?.event, 'previewed');
+  assert.equal(pending.snapshot.receipt.status, 'pending');
+  const receipt = store.submit(handle, proposal.proposalId);
+  const committed = reader.inspect(handle);
+  assert.deepEqual(committed.snapshot.receipt, receipt);
+  assert.equal(committed.entries.at(-1)?.event, 'filed');
+  assert.deepEqual(committed.entries.slice(0, -1), pending.entries);
+  assert.equal(pending.snapshot.receipt.status, 'pending');
+});

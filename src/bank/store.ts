@@ -168,6 +168,13 @@ export function createBankStore(path = ':memory:', now = Date.now) {
     return { current, entries: verifyHistory(db, current) };
   }
 
+  function inspect(handle: string) {
+    return atomic(() => {
+      const { current, entries } = read(handle);
+      return { snapshot: current, entries };
+    }, true);
+  }
+
   function preview(handle: string, actionId: string): Preview {
     return atomic(() => {
       const { current: s, entries } = read(handle);
@@ -212,9 +219,9 @@ export function createBankStore(path = ':memory:', now = Date.now) {
   }
 
   return {
-    load, preview,
-    view: (handle: string) => atomic(() => read(handle).current, true),
-    history: (handle: string) => atomic(() => read(handle).entries, true),
+    load, preview, inspect,
+    view: (handle: string) => inspect(handle).snapshot,
+    history: (handle: string) => inspect(handle).entries,
     submit: (handle: string, proposalId: string) => decide(handle, proposalId, true),
     deny: (handle: string, proposalId: string) => decide(handle, proposalId, false),
     close: () => db.close(),
