@@ -312,7 +312,7 @@ const impacts = new WeakMap()
 
 export function impactDetail(data,result,id) {
   const row = result.rows.find(item=>item.rowId===id)
-  if (!row || (result.digest && result.digest!==data.digest) || (result.handle && result.handle!==data.handle) ||
+  if (!row || !result.digest || !result.handle || result.digest!==data.digest || result.handle!==data.handle ||
       result.ledgerPaise!==data.report.ledgerPaise || result.familyPaise!==data.report.familyPaise ||
       result.partial!==data.report.partial) throw new Error('Sensitivity snapshot mismatch.')
   const explanation = {

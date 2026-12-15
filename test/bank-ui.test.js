@@ -1,9 +1,17 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {lines} from '../public/bank/app.js'
 import {parsePacket} from '../src/bank/parse.ts'
 import {review} from '../src/bank/engine.ts'
+
+import {createHash} from 'node:crypto'
+import {analyze} from '../src/bank/analysis.ts'
+import {sensitivity} from '../src/bank/sensitivity.ts'
+import {
+  lines, lineSummary, consistentUpdate, previewExpired, controls, analysisMenu, scopePanel,
+  dayPanel, senderPanel, requestsPanel, coveragePanel, submitDraft, setDraft,
+  fileMatches, transferSelection, impactDetail
+} from '../public/bank/app.js'
 
 function sample(name = 'ordinary') {
   const url = new URL('../examples/bank/'+name+'.json',import.meta.url)
@@ -43,8 +51,6 @@ test('bank comparison ignores record ordering and tracks removal and flag change
   assert.deepEqual(changes(original,reordered), ['T4'])
 })
 
-import {lineSummary} from '../public/bank/app.js'
-
 test('comparison distinguishes withheld, missing and absent IDs without fabricating amounts', () => {
   const row = packet => lines({packet,report:review(packet)}).get('T4')
   const absent = sample()
@@ -55,8 +61,6 @@ test('comparison distinguishes withheld, missing and absent IDs without fabricat
   assert.equal(lineSummary(row(sample('conflict'))), 'Withheld · Flagged')
   assert.equal(lineSummary(row(sample('decoy'))), 'Owner missing · ₹40,000.00 · Flagged')
 })
-
-import {consistentUpdate} from '../public/bank/app.js'
 
 test('receipt refresh requires the same case, proposal and decision', () => {
   const preview = {proposalId:'P1', digest:'input', reportDigest:'report', status:'unresolved'}
@@ -73,8 +77,6 @@ test('receipt refresh requires the same case, proposal and decision', () => {
   assert.equal(consistentUpdate(filed,{...filed,receipt:{...filed.receipt,receiptId:'other'}}),false)
 })
 
-import {previewExpired} from '../public/bank/app.js'
-
 test('the bank desk blocks approval at the expiry boundary and keeps completed receipts readable', () => {
   const snapshot = {preview:{expiresAt:'2026-12-01T14:00:00Z'},receipt:{status:'pending'}}
   const end = Date.parse(snapshot.preview.expiresAt)
@@ -84,8 +86,6 @@ test('the bank desk blocks approval at the expiry boundary and keeps completed r
   assert.equal(previewExpired({...snapshot,receipt:{status:'denied'}},end),false)
   assert.equal(previewExpired({...snapshot,receipt:{status:'documented'}},end),false)
 })
-
-import {controls} from '../public/bank/app.js'
 
 test('export is offered only on confirmed mock filings and includes the report digest', () => {
   const view = receipt => controls({data:{handle:'case',receipt}}).value
@@ -119,9 +119,6 @@ test('run costs distinguish zero wait from unavailable telemetry', () => {
   assert.match(show({status:'unavailable'}),/Do not resubmit/)
 })
 
-import {analyze} from '../src/bank/analysis.ts'
-import {analysisMenu, scopePanel} from '../public/bank/app.js'
-
 function snapshot(packet) {
   const report = review(packet)
   return {packet, report, analysis:analyze(packet,report)}
@@ -143,8 +140,6 @@ test('flag scope separates records outside the alert, conflicting rows and absen
   assert.match(scope,/data-source="\/flaggedIds\/3"/)
 })
 
-import {dayPanel} from '../public/bank/app.js'
-
 test('daily chart labels exact paise and never invents activity for absent dates', () => {
   const packet = sample('decoy')
   packet.credits[3].paise = 1
@@ -155,8 +150,6 @@ test('daily chart labels exact paise and never invents activity for absent dates
   packet.credits = []
   assert.match(dayPanel(snapshot(packet)).value,/No dates with counted credits/)
 })
-
-import {senderPanel} from '../public/bank/app.js'
 
 test('the sender view separates display name collisions and escapes customer text', () => {
   const packet = sample('decoy')
@@ -180,8 +173,6 @@ test('dated owner drilldown omits disputed bookings from both owner amounts', ()
   assert.doesNotMatch(markup,/2026-12-10/)
 })
 
-import {requestsPanel} from '../public/bank/app.js'
-
 test('analyst checklist preserves issue priority and cites missing flags without pricing them', () => {
   const packet = sample('decoy')
   packet.flaggedIds.push('T5')
@@ -191,8 +182,6 @@ test('analyst checklist preserves issue priority and cites missing flags without
   assert.equal(markup.match(/₹/g).length,1)
   assert.doesNotMatch(markup,/data-act=|href=/)
 })
-
-import {coveragePanel} from '../public/bank/app.js'
 
 test('unused evidence cites candidate dates and recipient scope without inventing a link', () => {
   const packet = sample()
@@ -204,8 +193,6 @@ test('unused evidence cites candidate dates and recipient scope without inventin
   assert.match(markup,/R2 · Relationship points to a different recipient/)
   assert.match(markup,/data-source="\/recipientPersonId"/)
 })
-
-import {submitDraft, setDraft} from '../public/bank/app.js'
 
 test('unchanged submission retries retain an opaque key until acceptance or replacement', async t => {
   const keys = []
@@ -245,9 +232,6 @@ test('validation failures prompt an edit while a lost server response permits ke
   assert.ok(panel.requestKey)
 })
 
-import {fileMatches} from '../public/bank/app.js'
-import {createHash} from 'node:crypto'
-
 test('file check compares exact export bytes locally and rejects oversized selections before reading', async () => {
   const body = '{"currency":"INR","amount":42}'
   const digest = createHash('sha256').update(body).digest('hex')
@@ -260,8 +244,6 @@ test('file check compares exact export bytes locally and rejects oversized selec
   assert.ok(view({applied:true}).includes(digest))
   assert.doesNotMatch(view({applied:false}),/Check saved report/)
 })
-
-import {transferSelection} from '../public/bank/app.js'
 
 test('ledger filters intersect evidence status and ID while preserving report totals and trace indexes', () => {
   const packet = sample('decoy')
@@ -293,12 +275,10 @@ test('intake verifies submitted UTF-8 bytes and identifies server-recovered case
   assert.match(controls({data}).value,/Recovered the existing case/)
 })
 
-import {impactDetail} from '../public/bank/app.js'
-
 test('single-row simulation warns on dropped conflicts and refuses a different snapshot', () => {
   const data = {handle:'packet',digest:'digest',report:{ledgerPaise:4000000,familyPaise:0,partial:false}}
   const before = structuredClone(data)
-  const effect = {...data.report, rows:[{
+  const effect = {...data.report, handle:data.handle, digest:data.digest, rows:[{
     rowId:'O2',effect:'verdict_change',supportCount:1,deltaFamilyPaise:4000000,
     conflictsRemoved:['T4'],affected:[{transactionId:'T4',from:'owner_conflict',to:'family',paise:4000000,creditIds:['C4']}]
   }]}
@@ -308,8 +288,17 @@ test('single-row simulation warns on dropped conflicts and refuses a different s
   assert.match(markup,/₹0.00 → ₹40,000.00/)
   assert.match(markup,/\[C4\]/)
   assert.doesNotMatch(markup,/<button/)
-  for (const diff of [{handle:'other'},{digest:'other'},{familyPaise:1},{partial:true},{rows:[]}]) {
+  for (const diff of [{handle:'other'},{digest:'other'},{digest:null},{handle:null},{familyPaise:1},{partial:true},{rows:[]}]) {
     assert.throws(()=>impactDetail(data,{...effect,...diff},'O2'),/mismatch/)
   }
   assert.deepEqual(data,before)
+})
+
+test('the same evidence ID in paired packets cannot exchange single-row simulations', () => {
+  const [a,b] = ['ordinary','decoy'].map((name,i)=>({
+    ...snapshot(sample(name)), handle:'case'+i, digest:'digest'+i
+  }))
+  const replay = {handle:a.handle,digest:a.digest,...sensitivity(a.packet,a.report)}
+  assert.match(impactDetail(a,replay,'O1').value,/₹1,60,000.00 → ₹0.00/)
+  assert.throws(()=>impactDetail(b,replay,'O1'),/mismatch/)
 })
