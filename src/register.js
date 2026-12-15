@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { validate } from './engine.js';
+import { validate, reconcile } from './engine.js';
 import { checkArguments, ToolError } from './tools.js';
 
 // A case owns a detached batch snapshot. Browser and MCP consumers receive copies.
@@ -42,6 +42,18 @@ export function createRegister({
     if (name === 'read_receipt') {
       return structuredClone(entry.receipt ?? {
         caseId, applied: false, receiptId: null, registrationIds: [], version: entry.version,
+      });
+    }
+    const result = reconcile(entry.batch);
+    if (name === 'match_credits') return result;
+    if (name === 'inspect_conflicts') {
+      const rows = result.rows.filter(row => row.status !== 'verified');
+      const claimIds = new Set(rows.map(row => row.id));
+      const bankIds = new Set([...result.unassignedIds, ...rows.flatMap(row => row.bankIds)]);
+      return structuredClone({
+        caseId, rows, unassignedIds: result.unassignedIds,
+        claims: entry.batch.claims.filter(row => claimIds.has(row.id)),
+        bank: entry.batch.bank.filter(row => bankIds.has(row.id)),
       });
     }
     throw new ToolError('Tool unavailable.');
