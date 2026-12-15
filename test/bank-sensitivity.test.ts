@@ -59,3 +59,29 @@ test('no net change can conceal a newly exposed conflict and a lost family link'
   assert.equal(result.rows.find(r => r.rowId === 'O2')?.deltaFamilyPaise, 4_000_000);
   assert.equal(result.rows.find(r => r.rowId === 'R2')?.effect, 'unused');
 });
+
+test('neutral omissions match full replay for duplicate documents, unreferenced rows and active assertions', () => {
+  const { ordinary: packet } = examples();
+  packet.evidence.push(
+    { ...packet.evidence[0], rowId: 'O2' }, { ...packet.evidence[1], rowId: 'R2' },
+    { type: 'assertion', from: packet.from, to: packet.to, rowId: 'X', transactionId: 'T4', claim: 'Synthetic claim' },
+    { type: 'assertion', from: packet.from, to: packet.to, rowId: 'Y', transactionId: 'T5', claim: 'Expired claim' },
+  );
+  const report = review(packet);
+  const result = sensitivity(packet, report);
+  assert.deepEqual(result.counts, { verdict_change: 0, redundant_support: 4, assertion_only: 1, unused: 1 });
+  for (const row of result.rows) {
+    const alternate = review({ ...packet, evidence: packet.evidence.filter(e => e.rowId !== row.rowId) });
+    assert.deepEqual(alternate.transfers.map(t => t.verdict), report.transfers.map(t => t.verdict));
+    assert.equal(row.deltaFamilyPaise, alternate.familyPaise - report.familyPaise);
+  }
+  assert.equal(JSON.stringify(result).includes('Synthetic claim'), false);
+});
+
+test('similar ownership rows with different coverage are never treated as interchangeable', () => {
+  const { ordinary: packet } = examples();
+  packet.evidence.push({ ...packet.evidence[0], from: packet.to, rowId: 'O2' });
+  const result = sensitivity(packet, review(packet));
+  assert.equal(result.rows.find(r => r.rowId === 'O1')?.deltaFamilyPaise, -12_000_000);
+  assert.equal(result.rows.find(r => r.rowId === 'O2')?.effect, 'redundant_support');
+});

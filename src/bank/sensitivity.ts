@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { review } from './engine.ts';
-import type { Packet, Report, Transfer, Verdict } from './types.ts';
+import type { Evidence, Packet, Report, Transfer, Verdict } from './types.ts';
 
 type Effect = 'verdict_change' | 'redundant_support' | 'assertion_only' | 'unused';
 
@@ -20,21 +20,48 @@ function compareBooking(before: Transfer, after: Transfer) {
   }];
 }
 
+// Equal active links have the same coverage and the same factual fields.
+// A duplicate's omission leaves another copy regardless of the booking date.
+function linkKey(row: Evidence) {
+  if (row.type === 'assertion') return null;
+  return JSON.stringify(row.type === 'ownership'
+    ? [row.type, row.from, row.to, row.senderId, row.personId]
+    : [row.type, row.from, row.to, row.personId, row.recipientPersonId, row.role]);
+}
+
+function citedCounts(report: Report) {
+  const counts = new Map<string, number>();
+  for (const t of report.transfers) {
+    for (const id of [...t.ownerIds, ...t.relationshipIds, ...t.assertionIds]) {
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
 // Omit exactly one evidence item at a time, starting each replay from the
 // original packet. The filed report and any outstanding preview stay intact.
 export function sensitivity(packet: Packet, report: Report) {
   if (!isDeepStrictEqual(review(packet), report)) throw new Error('Original review does not match this case.');
   const { ledgerPaise, familyPaise, partial } = report;
   const counts: Record<Effect, number> = { verdict_change: 0, redundant_support: 0, assertion_only: 0, unused: 0 };
-  const rows = packet.evidence.map(({ rowId, type }) => {
+  const references = citedCounts(report);
+  const equivalent = Map.groupBy(packet.evidence, linkKey);
+  const rows = packet.evidence.map(row => {
+    const { rowId, type } = row;
+    const supportCount = references.get(rowId) ?? 0;
+    // Skip the full ledger replay only for provably neutral omissions.
+    if (!supportCount || type === 'assertion' || equivalent.get(linkKey(row))!.length > 1) {
+      const effect: Effect = !supportCount ? 'unused' : type === 'assertion' ? 'assertion_only' : 'redundant_support';
+      counts[effect]++;
+      return { rowId, type, effect, supportCount, affected: [], conflictsRemoved: [],
+        gainedFamilyPaise: 0, lostFamilyPaise: 0, deltaFamilyPaise: 0 };
+    }
     const alternate = review({ ...packet, evidence: packet.evidence.filter(e => e.rowId !== rowId) });
     if (alternate.ledgerPaise !== ledgerPaise || alternate.partial !== partial ||
         alternate.transfers.length !== report.transfers.length) throw new Error('Evidence replay changed ledger coverage.');
     const affected = report.transfers.flatMap((t, i) => compareBooking(t, alternate.transfers[i]));
-    const supportCount = report.transfers.filter(t =>
-      t.ownerIds.includes(rowId) || t.relationshipIds.includes(rowId) || t.assertionIds.includes(rowId)).length;
-    const effect: Effect = affected.length ? 'verdict_change' : !supportCount ? 'unused'
-      : type === 'assertion' ? 'assertion_only' : 'redundant_support';
+    const effect: Effect = affected.length ? 'verdict_change' : 'redundant_support';
     counts[effect]++;
     const conflictsRemoved = affected.filter(t => conflict(t.from) && !conflict(t.to)).map(t => t.transactionId);
     // A single document may support one day and conflict on another. An
