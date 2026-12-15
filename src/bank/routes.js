@@ -1,3 +1,4 @@
+import { intakeQueue } from './intake.js';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { parseSource } from '../vendor/source-map.js';
@@ -41,7 +42,7 @@ export function bankRoutes({ live, bankPath, launchBank, progress, bankNow = Dat
     const { snapshot, entries: history } = store.inspect(handle);
     const exportDigest = snapshot.receipt.applied ? sha(JSON.stringify(filing(snapshot, live))) : null;
     return { ...snapshot, history, exportDigest, analysis: analyze(snapshot.packet, snapshot.report),
-      live, instruction, agentUrl: null, ...sessions.get(handle) };
+      live, instruction, agentUrl: null, uncertain: live && !sessions.has(handle), ...sessions.get(handle) };
   }
   async function refresh(handle) {
     const current = view(handle);
@@ -52,6 +53,44 @@ export function bankRoutes({ live, bankPath, launchBank, progress, bankNow = Dat
     }
     return { ...view(handle), progress: info };
   }
+  const intake = intakeQueue(async (source, keyHash) => {
+    let handle, created;
+    try {
+      ({ handle, created } = keyHash
+        ? store.reserve(source, keyHash)
+        : { handle: store.load(source), created: true });
+    } catch (error) {
+      if (error.code === 'IDEMPOTENCY_CONFLICT') {
+        throw new HttpError(409, 'This retry key belongs to a different packet.');
+      }
+      if (error instanceof TypeError) throw new HttpError(400, error.message);
+      throw error;
+    }
+    if (!created) {
+      if (!live && !store.view(handle).preview) {
+        store.preview(handle, store.view(handle).report.actions[0].id);
+      }
+      return { handle, replayed: true };
+    }
+    if (live) {
+      const secret = randomBytes(32).toString('hex');
+      const key = sha('Bearer ' + secret);
+      const serverName = 'bank-' + randomBytes(6).toString('hex');
+      connectors.set(key, { handle, connector: bankConnector(store, handle), expires: bankNow() + 3600000 });
+      try {
+        const { agentUrl, uncertain } = await launchBank(instruction, secret, serverName);
+        if (!connectors.has(key)) throw new Error('Session expired during launch.');
+        sessions.set(handle, { agentUrl, uncertain, serverName });
+      } catch {
+        connectors.delete(key);
+        throw new HttpError(503, 'Unable to launch bank review. Check the local TrueForge runtime.');
+      }
+    } else {
+      store.preview(handle, store.view(handle).report.actions[0].id);
+    }
+    return { handle, replayed: false };
+  });
+
   async function route(req, res, path) {
     expireConnections();
     if (path === '/bank-mcp') {
@@ -74,30 +113,9 @@ export function bankRoutes({ live, bankPath, launchBank, progress, bankNow = Dat
     }
     if (path === '/api/bank' && req.method === 'POST') {
       const source = await readText(req, 131072);
-      let handle;
-      try {
-        handle = store.load(source);
-      } catch (error) {
-        if (error instanceof TypeError) throw new HttpError(400, error.message);
-        throw error;
-      }
-      if (live) {
-        const secret = randomBytes(32).toString('hex');
-        const key = sha('Bearer ' + secret);
-        const serverName = 'bank-' + randomBytes(6).toString('hex');
-        connectors.set(key, { handle, connector: bankConnector(store, handle), expires: bankNow() + 3600000 });
-        try {
-          const { agentUrl, uncertain } = await launchBank(instruction, secret, serverName);
-          if (!connectors.has(key)) throw new Error('Session expired during launch.');
-          sessions.set(handle, { agentUrl, uncertain, serverName });
-        } catch {
-          connectors.delete(key);
-          throw new HttpError(503, 'Unable to launch bank review. Check the local TrueForge runtime.');
-        }
-      } else {
-        store.preview(handle, store.view(handle).report.actions[0].id);
-      }
-      return json(res, 201, view(handle));
+      const { handle, replayed } = await intake(source, req.headers['idempotency-key']);
+      if (replayed) res.setHeader('idempotency-replayed', 'true');
+      return json(res, replayed ? 200 : 201, view(handle));
     }
     const exportHandle = path.match(/^\/api\/bank\/([a-f0-9-]{36})\/filing\.json$/)?.[1];
     if (exportHandle && req.method === 'GET') {

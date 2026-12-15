@@ -25,7 +25,16 @@ async function fixture(t, options = {}) {
   const load = async name => request('/api/bank', await sample(name), 201);
   const view = handle => request('/api/bank/' + handle);
   const decide = (handle, body, status) => request('/api/bank/' + handle + '/decision', body, status);
-  return { request, sample, load, view, decide };
+  async function retry(key, packet, status = 200) {
+    const result = await fetch(origin + '/api/bank', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': key },
+      body: JSON.stringify(packet),
+    });
+    assert.equal(result.status, status);
+    assert.equal(result.headers.get('idempotency-replayed'), status === 200 ? 'true' : null);
+    return result.json();
+  }
+  return { request, sample, load, view, decide, retry };
 }
 
 test('bank intake counts UTF-8 bytes and rejects invalid packets before launch', async t => {
@@ -261,4 +270,28 @@ test('expired live connectors lose access while durable case readback survives',
   assert.equal(saved.agentUrl, null);
   assert.deepEqual(saved.report, s.report);
   assert.deepEqual(saved.receipt, s.receipt);
+});
+
+test('keyed upload retains the same approval result and rejects changed input bytes', async t => {
+  const { sample, decide, retry } = await fixture(t);
+  const key = randomUUID();
+  const packet = await sample('ordinary');
+  const loaded = await retry(key, packet, 201);
+  const result = await decide(loaded.handle, { proposalId: loaded.preview.proposalId, decision: 'approve' });
+  const replay = await retry(key, packet);
+  assert.deepEqual(replay, result);
+  assert.ok(!JSON.stringify(replay).includes(key));
+  await retry(key, { ...packet, alertReason: 'different' }, 409);
+  assert.notEqual((await retry(randomUUID(), packet, 201)).handle, loaded.handle);
+});
+
+test('an ambiguous live launch returns the same session and cannot trigger a duplicate turn', async t => {
+  const launchBank = t.mock.fn(async () => ({ agentUrl: 'http://127.0.0.1:18891/sessions/test', uncertain: true }));
+  const { sample, retry } = await fixture(t, { token: randomUUID(), launchBank });
+  const packet = await sample('decoy');
+  const key = randomUUID();
+  const loaded = await retry(key, packet, 201);
+  const attempts = await Promise.all(Array.from({ length: 5 }, () => retry(key, packet)));
+  for (const entry of attempts) assert.deepEqual(entry, loaded);
+  assert.equal(launchBank.mock.callCount(), 1);
 });
