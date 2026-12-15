@@ -83,3 +83,29 @@ test('readback and replay require a matching filing, proposal and canonical appl
     assert.deepEqual(store.view(handle).receipt, receipt);
   }
 });
+
+test('a skipped write cannot return an invented handle, preview or decision', t => {
+  const { db, handle, store } = fixture(t);
+  function ignore(action: string, fn: () => unknown) {
+    db.exec('CREATE TRIGGER stop_change BEFORE ' + action + ' BEGIN SELECT RAISE(IGNORE); END');
+    assert.throws(fn, /change unconfirmed/);
+    db.exec('DROP TRIGGER stop_change');
+  }
+  ignore('INSERT ON packets', () => store.load(example));
+  ignore('INSERT ON proposals', () => store.preview(handle, 'missing_owner'));
+  const { proposalId } = store.preview(handle, 'missing_owner');
+  ignore('UPDATE ON proposals', () => store.deny(handle, proposalId));
+  ignore('INSERT ON filings', () => store.submit(handle, proposalId));
+  assert.equal(store.view(handle).receipt.status, 'pending');
+});
+
+test('a storage rollback preserves the original cause and allows retry after recovery', t => {
+  const { db, handle, store } = fixture(t);
+  const { proposalId } = store.preview(handle, 'missing_owner');
+  db.exec(`CREATE TRIGGER fault AFTER INSERT ON filings
+    BEGIN SELECT RAISE(ROLLBACK, 'simulated storage failure'); END`);
+  assert.throws(() => store.submit(handle, proposalId), /simulated storage failure/);
+  assert.equal(store.view(handle).receipt.status, 'pending');
+  db.exec('DROP TRIGGER fault');
+  assert.equal(store.submit(handle, proposalId).applied, true);
+});

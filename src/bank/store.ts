@@ -27,6 +27,10 @@ const content = (s: Snapshot, action: Action, status: Preview['status']) => JSON
   fundsOrigin: 'unverified', alertDisposition: 'open',
 });
 
+function expectOne(result: { changes: number | bigint }) {
+  if (result.changes !== 1) throw new ToolError('Bank register change unconfirmed.');
+}
+
 function readObject(value: unknown): Record<string, unknown> {
   try {
     const data = JSON.parse(String(value));
@@ -76,6 +80,7 @@ export function createBankStore(path = ':memory:', now = Date.now) {
   db.exec(`
     PRAGMA foreign_keys = ON;
     PRAGMA busy_timeout = 3000;
+    PRAGMA synchronous = FULL;
     CREATE TABLE IF NOT EXISTS packets (
       handle TEXT PRIMARY KEY, digest TEXT NOT NULL, source TEXT NOT NULL, report TEXT NOT NULL
     ) STRICT;
@@ -96,7 +101,8 @@ export function createBankStore(path = ':memory:', now = Date.now) {
       db.exec('COMMIT');
       return result;
     } catch (e) {
-      db.exec('ROLLBACK');
+      // SQLite can end a transaction itself on I/O failure or RAISE(ROLLBACK).
+      if (db.isTransaction) db.exec('ROLLBACK');
       throw e;
     }
   }
@@ -104,8 +110,11 @@ export function createBankStore(path = ':memory:', now = Date.now) {
   function load(source: string) {
     const report = review(parsePacket(source));
     const handle = randomUUID();
-    db.prepare('INSERT INTO packets VALUES (?, ?, ?, ?)').run(handle, sha(source), source, JSON.stringify(report));
-    return handle;
+    return atomic(() => {
+      expectOne(db.prepare('INSERT INTO packets VALUES (?, ?, ?, ?)')
+        .run(handle, sha(source), source, JSON.stringify(report)));
+      return handle;
+    });
   }
 
   function view(handle: string): Snapshot {
@@ -156,7 +165,7 @@ export function createBankStore(path = ':memory:', now = Date.now) {
         return s.preview;
       }
       const proposal = proposalFor(s, action, randomUUID(), new Date(now() + 600000).toISOString());
-      db.prepare('INSERT INTO proposals (handle, preview) VALUES (?, ?)').run(handle, JSON.stringify(proposal));
+      expectOne(db.prepare('INSERT INTO proposals (handle, preview) VALUES (?, ?)').run(handle, JSON.stringify(proposal)));
       return proposal;
     });
   }
@@ -171,12 +180,12 @@ export function createBankStore(path = ':memory:', now = Date.now) {
         return s.receipt;
       }
       if (!approve) {
-        db.prepare('UPDATE proposals SET denied = 1 WHERE handle = ?').run(handle);
+        expectOne(db.prepare('UPDATE proposals SET denied = 1 WHERE handle = ? AND denied = 0').run(handle));
       } else {
         if (now() >= Date.parse(p.expiresAt)) throw new ToolError('Preview expired. No report filed.');
         const receipt = receiptFor(p, randomUUID(), randomUUID());
-        db.prepare('INSERT INTO filings VALUES (?, ?, ?, ?)').run(
-          handle, proposalId, content(s, p.action, p.status), JSON.stringify(receipt));
+        expectOne(db.prepare('INSERT INTO filings VALUES (?, ?, ?, ?)').run(
+          handle, proposalId, content(s, p.action, p.status), JSON.stringify(receipt)));
       }
       return view(handle).receipt;
     });
