@@ -164,14 +164,21 @@ export function createBankStore(path = ':memory:', now = Date.now) {
   }
 
   function insert(source: string, keyHash?: string) {
-    const report = review(parsePacket(source));
+    const packet = parsePacket(source);
+    const report = review(packet);
+    const digest = sha(source);
     const handle = randomUUID();
     expectOne(db.prepare('INSERT INTO packets VALUES (?, ?, ?, ?)')
-      .run(handle, sha(source), source, JSON.stringify(report)));
+      .run(handle, digest, source, JSON.stringify(report)));
     if (keyHash) {
       expectOne(db.prepare('INSERT INTO bank_reservations VALUES (?, ?)').run(keyHash, handle));
     }
-    append(db, snapshot(db, handle), clock(now), undefined, false, keyHash);
+    const loaded: Snapshot = {
+      handle, digest, packet, report,
+      preview: null, receipt: { applied: false, status: 'pending' },
+    };
+    append(db, loaded, clock(now), undefined, false, keyHash);
+    verifiedCase(db, handle);
     return handle;
   }
 
@@ -211,7 +218,9 @@ export function createBankStore(path = ':memory:', now = Date.now) {
       const proposal = proposalFor(s, action, randomUUID(), new Date(at + previewLifetimeMs).toISOString());
       expectOne(db.prepare('INSERT INTO proposals (handle, preview) VALUES (?, ?)').run(handle, JSON.stringify(proposal)));
       append(db, { ...s, preview: proposal }, at, entries.at(-1));
-      return proposal;
+      const stored = verifiedCase(db, handle).snapshot.preview;
+      if (!stored) throw new ToolError('Preview unconfirmed.');
+      return stored;
     });
   }
 
@@ -225,19 +234,22 @@ export function createBankStore(path = ':memory:', now = Date.now) {
         return s.receipt;
       }
       const at = clock(now);
+      let receipt: Receipt;
       if (!approve) {
+        receipt = { applied: false, status: 'denied' };
         expectOne(db.prepare('UPDATE proposals SET denied = 1 WHERE handle = ? AND denied = 0').run(handle));
       } else {
         const deadline = Date.parse(p.expiresAt);
         if (at < deadline - previewLifetimeMs) throw new ToolError('Register clock precedes the preview.');
         if (at >= deadline) throw new ToolError('Preview expired. No report filed.');
-        const receipt = receiptFor(p, randomUUID(), randomUUID());
+        receipt = receiptFor(p, randomUUID(), randomUUID());
         expectOne(db.prepare('INSERT INTO filings VALUES (?, ?, ?, ?)').run(
           handle, proposalId, content(s, p.action, p.status), JSON.stringify(receipt)));
       }
-      const saved = snapshot(db, handle);
-      append(db, saved, at, entries.at(-1));
-      return saved.receipt;
+      // Bind the event to the intended outcome. Re-read after both writes
+      // so any substitution aborts the transaction before the caller sees it.
+      append(db, { ...s, receipt }, at, entries.at(-1));
+      return verifiedCase(db, handle).snapshot.receipt;
     });
   }
 

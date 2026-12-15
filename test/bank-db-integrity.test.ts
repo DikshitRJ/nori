@@ -213,3 +213,18 @@ test('upload key and packet are created atomically, and key substitution breaks 
   db.prepare('UPDATE bank_reservations SET keyHash = ?').run(sha('different'));
   assert.throws(() => store.view(result.handle), /event chain/);
 });
+
+test('post-write inconsistency aborts the transaction before returning a proposal or receipt', t => {
+  const { handle, store, db } = fixture(t);
+  db.exec(`CREATE TRIGGER damage_preview AFTER INSERT ON proposals
+    BEGIN UPDATE proposals SET preview = '{}' WHERE handle = NEW.handle; END`);
+  assert.throws(() => store.preview(handle, 'missing_owner'), /expiry/);
+  assert.equal(store.view(handle).preview, null);
+  db.exec('DROP TRIGGER damage_preview');
+  const proposal = store.preview(handle, 'missing_owner');
+  db.exec(`CREATE TRIGGER damage_outcome AFTER INSERT ON bank_events
+    BEGIN UPDATE bank_events SET hash = 'damaged' WHERE handle = NEW.handle; END`);
+  assert.throws(() => store.submit(handle, proposal.proposalId), /event chain/);
+  assert.equal(store.view(handle).receipt.status, 'pending');
+  assert.equal(db.prepare('SELECT * FROM filings').get(), undefined);
+});
