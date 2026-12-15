@@ -311,3 +311,18 @@ test('benchmark observation reports a native veto without reconciling it or invo
   await request(url, { decision: 'approve' }, 404);
   assert.equal((await view(loaded.handle)).receipt.status, 'denied');
 });
+
+test('hypothetical evidence removal never edits a filed report or changes its receipt', async t => {
+  const { request, load, decide, view } = await fixture(t);
+  const { handle, digest, preview } = await load('ordinary');
+  const filed = await decide(handle, { decision: 'approve', proposalId: preview.proposalId });
+  const url = '/api/bank/' + handle + '/sensitivity';
+  const projection = await request(url);
+  assert.equal(projection.handle, handle);
+  assert.equal(projection.digest, digest);
+  assert.equal(projection.ledgerPaise, 16000000);
+  assert.equal(projection.rows.find(r => r.rowId === 'O1').deltaFamilyPaise, -16000000);
+  assert.equal(projection.rows.find(r => r.rowId === 'R1').affected.length, 4);
+  await request(url, { remove: 'O1' }, 404);
+  assert.deepEqual(await view(handle), filed);
+});

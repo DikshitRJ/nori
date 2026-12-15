@@ -6,6 +6,7 @@ import { HttpError, json, readText } from '../http.js';
 import { handleMcp } from '../mcp.js';
 import { bankConnector, bankTools, instruction } from './tools.ts';
 import { filing } from './filing.ts';
+import { sensitivity } from './sensitivity.ts';
 import { analyze } from './analysis.ts';
 import { createBankStore, sha } from './store.ts';
 
@@ -116,6 +117,11 @@ export function bankRoutes({ live, bankPath, launchBank, progress, bankNow = Dat
       const { handle, replayed } = await intake(source, req.headers['idempotency-key']);
       if (replayed) res.setHeader('idempotency-replayed', 'true');
       return json(res, replayed ? 200 : 201, view(handle));
+    }
+    const simulation = path.match(/^\/api\/bank\/([a-f0-9-]{36})\/sensitivity$/)?.[1];
+    if (simulation && req.method === 'GET') {
+      const { packet, report, digest } = store.view(simulation);
+      return json(res, 200, { handle: simulation, digest, ...sensitivity(packet, report) });
     }
     // Benchmark reads cannot prompt, reconcile a denial or submit anything.
     const observation = path.match(/^\/api\/bank\/([a-f0-9-]{36})\/observation$/)?.[1];
