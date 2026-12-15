@@ -1,3 +1,4 @@
+import { sourceChanges } from './delta-sources.ts';
 import { review } from './engine.ts';
 import type { Packet, Report } from './types.ts';
 
@@ -121,6 +122,8 @@ export function compareRevisions(original: Packet, revised: Packet) {
   const movements = movement(index(original, before), index(revised, after));
   return {
     before: balances(before), after: balances(after),
+    sources: sourceChanges(original, revised),
+    alertReasonChanged: original.alertReason !== revised.alertReason,
     replay: replay(original, revised, before, after),
     exposureChange: alertExposure(movements, change),
     change, turnover: turnover(movements, change), movements,

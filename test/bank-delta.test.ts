@@ -101,3 +101,24 @@ test('simultaneous account and owner edits can mask each other and must show bot
   assert.equal(replay.evidenceFirst.bookings.familyPaise, 0);
   assert.equal(replay.interactionPaise, 4000000);
 });
+
+test('row edits cite each version and list changed field names without replaying supplied text', () => {
+  const a = sample();
+  const b = sample();
+  b.credits.reverse();
+  b.evidence.reverse();
+  assert.deepEqual(compareRevisions(a, b).sources, []);
+  b.credits[0].displayName = 'hidden-content';
+  b.alertReason = 'hidden-content';
+  b.evidence[0].to = '2026-12-10';
+  b.evidence.push({ rowId: 'A1', type: 'assertion', senderId: 'AC1',
+    from: b.from, to: b.to, claim: 'hidden-content' });
+  const changes = compareRevisions(a, b);
+  assert.ok(changes.alertReasonChanged);
+  assert.equal(changes.sources.length, 3);
+  assert.deepEqual(changes.sources[1], { rowId: 'C4', fields: ['displayName'],
+    before: '/credits/3', after: '/credits/0', status: 'edited' });
+  assert.equal(changes.sources[0].before, null);
+  assert.equal(changes.sources[2].after, '/evidence/0');
+  assert.ok(!JSON.stringify(changes).includes('hidden-content'));
+});
