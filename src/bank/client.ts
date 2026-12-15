@@ -1,4 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
+import { readLocal } from './client-http.ts';
+export { BankClientError } from './client-http.ts';
 import { parsePacket } from './parse.ts';
 import { review } from './engine.ts';
 import { sha, type Snapshot } from './store.ts';
@@ -37,12 +39,9 @@ export function createBankClient({ live = false, port = live ? 4281 : 4280, time
   async function resume(handle: string, source: string, { signal }: RequestOptions = {}) {
     caseId(handle);
     const deadline = AbortSignal.timeout(timeoutMs);
-    const response = await fetch(origin + '/api/bank/' + handle + '/observation', {
-      method: 'GET', credentials: 'omit', redirect: 'error',
-      signal: signal ? AbortSignal.any([deadline, signal]) : deadline,
-    });
-    if (response.status !== 200) throw new Error('Bank readback unavailable.');
-    return evidence(source, live, handle, await response.json());
+    const response = await readLocal(origin + '/api/bank/' + handle + '/observation',
+      signal ? AbortSignal.any([deadline, signal]) : deadline);
+    return evidence(source, live, handle, response);
   }
 
   return { resume };

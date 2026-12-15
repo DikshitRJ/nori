@@ -49,3 +49,16 @@ test('client rejects unsafe paths and invalid local configuration before connect
   await assert.rejects(client.resume(randomUUID() + '/decision', source), /opaque case/);
   assert.deepEqual(calls, []);
 });
+
+test('cancelled and missing reads cannot leak a path, packet or caller cancellation text', async t => {
+  const { client, calls } = await fixture(t);
+  const handle = randomUUID();
+  const signal = AbortSignal.abort(new Error('synthetic-private-message'));
+  await assert.rejects(client.resume(handle, source, { signal }), {
+    code: 'cancelled', message: 'Local bank request cancelled.',
+  });
+  assert.deepEqual(calls, []);
+  await assert.rejects(client.resume(handle, source), {
+    code: 'rejected', status: 422, message: 'Local bank request rejected.',
+  });
+});
