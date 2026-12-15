@@ -1,0 +1,57 @@
+import { parsePacket } from './parse.ts';
+
+export type Diagnostic = { code: string; pointers: string[]; line?: number };
+export type Preflight =
+  | { valid: false; error: Diagnostic }
+  | { valid: true; warnings: Diagnostic[] };
+
+const reasons = new Map([
+  ['Invalid JSON or excessive nesting.', 'invalid_json'],
+  ['Expected a JSON document up to 128 KiB.', 'file_limit'],
+  ['Expected an object.', 'object_required'],
+  ['Required field missing.', 'missing_field'],
+  ['Unexpected field.', 'unknown_field'],
+  ['Use 1–32 ASCII letters, digits, underscores or hyphens.', 'invalid_id'],
+  ['Use nonblank text up to 300 characters.', 'invalid_text'],
+  ['Use nonblank text up to 80 characters.', 'invalid_text'],
+  ['Expected a valid calendar date in YYYY-MM-DD.', 'invalid_day'],
+  ['Start must not follow end.', 'reversed_period'],
+  ['Expected 1–100 entries.', 'flag_count'],
+  ['Expected 0–100 entries.', 'row_count'],
+  ['Duplicate ID.', 'duplicate_id'],
+  ['Unsupported relationship role.', 'unknown_role'],
+  ['An assertion requires exactly one link.', 'assertion_target'],
+  ['Unsupported evidence type.', 'unknown_evidence'],
+  ['Use an integer from 1 to 10000000000 written in decimal digits.', 'invalid_paise'],
+]);
+
+const fields = new Set([
+  'caseId', 'recipientId', 'recipientPersonId', 'from', 'to', 'alertReason', 'flaggedIds',
+  'credits', 'evidence', 'rowId', 'transactionId', 'date', 'senderId', 'paise', 'displayName',
+  'type', 'personId', 'role', 'claim',
+]);
+
+// Forward only recognized field names, array indices and fixed error codes.
+// Input text, unknown key names and exception messages must stay local.
+function intakeError(error: unknown): Diagnostic {
+  const fallback = { code: 'invalid_packet', pointers: [''] };
+  if (!(error instanceof TypeError)) return fallback;
+  const duplicate = /^Packet: Duplicate field at line (\d+)\.$/.exec(error.message);
+  if (duplicate) return { code: 'duplicate_field', pointers: [''], line: Number(duplicate[1]) };
+  const [path, reason] = error.message.split(': ');
+  const code = reasons.get(reason);
+  if (!code || path === 'Packet') return code ? { code, pointers: [''] } : fallback;
+  if (!path.startsWith('/') || path.slice(1).split('/').some(k => !fields.has(k) && !/^\d{1,2}$/.test(k))) {
+    return fallback;
+  }
+  return { code, pointers: [path] };
+}
+
+export function preflight(source: string): Preflight {
+  try {
+    parsePacket(source);
+  } catch (error) {
+    return { valid: false, error: intakeError(error) };
+  }
+  return { valid: true, warnings: [] };
+}
