@@ -28,3 +28,25 @@ test('same-name correction transfers exact paise out of family without reducing 
   assert.equal(result.after.ledgerPaise, 16000000);
   assert.deepEqual([baseline, correction], check);
 });
+
+test('a held, excluded, missing or unlisted transfer never receives a guessed amount', () => {
+  const original = sample();
+  const held = sample('conflict');
+  const delta = compareRevisions(original, held);
+  assert.equal(delta.after.partial, true);
+  const move = delta.movements.at(-1)!;
+  assert.equal(move.transactionId, 'T4');
+  assert.equal(move.after.state, 'withheld');
+  assert.equal(move.after.paise, null);
+  assert.deepEqual(move.after.excluded, [{ reason: 'conflicting_duplicate', creditIds: ['C4', 'C5'] }]);
+  assert.deepEqual(move.change, { ledgerPaise: -4000000, familyPaise: -4000000, unattributedPaise: 0 });
+
+  const revised = sample();
+  revised.credits[0].date = '2026-12-20';
+  revised.credits[1].recipientId = 'OTHER';
+  revised.credits.splice(2);
+  revised.flaggedIds.splice(3);
+  const rows = compareRevisions(original, revised).movements;
+  assert.deepEqual(rows.map(r => r.after.state), ['excluded', 'excluded', 'missing', 'unlisted']);
+  assert.ok(rows.every(r => r.after.paise === null));
+});
