@@ -88,3 +88,31 @@ test('scope, missing IDs, exact repeats and true ledger conflicts remain distinc
     missing_flag: ['/flaggedIds/4'],
   });
 });
+
+test('ownership and relationship gaps retain the affected credit and their dated evidence', () => {
+  const packet = ordinary();
+  const [owner, link] = packet.evidence;
+  owner.to = '2026-12-10';
+  link.to = '2026-12-05';
+  packet.evidence.push({
+    rowId: 'A1', type: 'assertion', transactionId: 'T4', from: packet.from, to: packet.to,
+    claim: 'synthetic-do-not-echo',
+  });
+  assert.deepEqual(findings(packet), {
+    missing_owner: ['/credits/3'],
+    missing_relationship: ['/credits/2', '/evidence/0'],
+    unsupported_assertion: ['/credits/3', '/evidence/2'],
+  });
+});
+
+test('conflict diagnostics retain the conflicting records and deduplicate shared evidence', () => {
+  const packet = ordinary();
+  const [owner, link] = packet.evidence;
+  packet.evidence.push({ ...owner, rowId: 'O2', personId: 'P2', from: packet.to });
+  packet.evidence.push({ ...link, rowId: 'R2', role: 'other', from: '2026-12-05' });
+  const warnings = findings(packet);
+  assert.deepEqual(warnings.owner_conflict, ['/credits/3', '/evidence/0', '/evidence/2']);
+  assert.deepEqual(warnings.relationship_conflict, [
+    '/credits/1', '/evidence/0', '/evidence/1', '/evidence/3', '/credits/2',
+  ]);
+});

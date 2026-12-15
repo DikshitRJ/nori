@@ -103,6 +103,10 @@ function warnings(packet: Packet) {
   for (const id of report.missingFlags) add('missing_flag', ['/flaggedIds/' + packet.flaggedIds.indexOf(id)]);
   for (const row of report.transfers) {
     if (row.creditIds.length > 1) add('repeated_credit', row.creditIds);
+    if (row.verdict !== 'family') {
+      add(row.verdict, [...row.creditIds, ...row.ownerIds, ...row.relationshipIds]);
+      if (row.assertionIds.length) add('unsupported_assertion', [...row.creditIds, ...row.assertionIds]);
+    }
   }
   return [...findings].map(([code, paths]) => ({ code, pointers: [...paths] }));
 }
