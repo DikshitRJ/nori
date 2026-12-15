@@ -196,12 +196,13 @@ test('export is limited to a confirmed filing and omits case handles and untrust
     const { handle, preview } = await request('/api/bank', packet, 201);
     const url = '/api/bank/' + handle + '/filing.json';
     await request(url, undefined, 422);
-    const { receipt } = await decide(handle, { proposalId: preview.proposalId, decision });
+    const { receipt, exportDigest } = await decide(handle, { proposalId: preview.proposalId, decision });
     if (decision === 'deny') {
       await request(url, undefined, 422);
       continue;
     }
     const result = await request(url);
+    assert.equal(exportDigest, createHash('sha256').update(JSON.stringify(result)).digest('hex'));
     assert.equal(result.mode, 'rehearsal');
     assert.equal(result.content.status, 'unresolved');
     assert.equal(result.content.alertDisposition, 'open');

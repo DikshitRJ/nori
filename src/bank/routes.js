@@ -18,7 +18,8 @@ export function bankRoutes({ live, bankPath, launchBank, progress }) {
   const sessions = new Map();
   function view(handle) {
     const { snapshot, entries: history } = store.inspect(handle);
-    return { ...snapshot, history, analysis: analyze(snapshot.packet, snapshot.report),
+    const exportDigest = snapshot.receipt.applied ? sha(JSON.stringify(filing(snapshot, live))) : null;
+    return { ...snapshot, history, exportDigest, analysis: analyze(snapshot.packet, snapshot.report),
       live, instruction, agentUrl: null, ...sessions.get(handle) };
   }
   async function refresh(handle) {
@@ -77,6 +78,7 @@ export function bankRoutes({ live, bankPath, launchBank, progress }) {
     const exportHandle = path.match(/^\/api\/bank\/([a-f0-9-]{36})\/filing\.json$/)?.[1];
     if (exportHandle && req.method === 'GET') {
       const result = filing(store.view(exportHandle), live);
+      res.setHeader('content-digest', 'sha-256=:' + Buffer.from(sha(JSON.stringify(result)), 'hex').toString('base64') + ':');
       res.setHeader('content-disposition', 'attachment; filename="nori-' + result.receipt.reportId + '.json"');
       return json(res, 200, result);
     }
