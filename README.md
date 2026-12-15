@@ -8,7 +8,7 @@ Nori helps a bank analyst review an existing alert about incoming transfers. It 
 
 ## Check the bank examples
 
-| Sample | Counted | Documented family | Other or unverified | Expected finding |
+| Sample | Counted | Documented family | Without documented family link | Expected finding |
 | --- | ---: | ---: | ---: | --- |
 | [Ordinary](examples/bank/ordinary.json) | ₹1,60,000 | ₹1,60,000 | ₹0 | All four transfers link to O1 and R1. Review the documented links. |
 | [Same name](examples/bank/decoy.json) | ₹1,60,000 | ₹1,20,000 | ₹40,000 | Request dated proof of ownership for AC2 on T4. |

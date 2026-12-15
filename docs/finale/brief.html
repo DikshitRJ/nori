@@ -18,7 +18,7 @@
 
 <h2>How it works on TrueForge</h2>
 <p>Each case gets its own TrueForge 0.189.0 session and a case-scoped MCP server with a random bearer credential. The agent calls five MCP tools in order: <code>inspect_case</code>, <code>inspect_evidence</code>, <code>preview_report</code> (it picks an allowed follow-up), <code>submit_case_report</code> and <code>read_receipt</code>. TrueForge's native approval pauses on <code>submit_case_report</code>, the only tool that writes; the server also checks the session events for an <code>allow</code> on that exact proposal ID. After approval Nori reads the receipt back; a denial leaves the report unfiled. Amounts, verdicts and citations come from a deterministic TypeScript reviewer, not the model.</p>
-<table><thead><tr><th>Synthetic example</th><th>Counted</th><th>Family documented</th><th>Other or unresolved</th></tr></thead><tbody>
+<table><thead><tr><th>Synthetic example</th><th>Counted</th><th>Documented family</th><th>Without documented family link</th></tr></thead><tbody>
 <tr><td>Ordinary</td><td>₹1,60,000</td><td>₹1,60,000</td><td>₹0</td></tr>
 <tr><td>Same name, different account (AC2)</td><td>₹1,60,000</td><td>₹1,20,000</td><td>₹40,000</td></tr>
 </tbody></table>
