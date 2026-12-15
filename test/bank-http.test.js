@@ -295,3 +295,19 @@ test('an ambiguous live launch returns the same session and cannot trigger a dup
   for (const entry of attempts) assert.deepEqual(entry, loaded);
   assert.equal(launchBank.mock.callCount(), 1);
 });
+
+test('benchmark observation reports a native veto without reconciling it or invoking a write', async t => {
+  const { request, open, view } = await runtime(t);
+  const { loaded, session, call } = await open('ordinary');
+  await call('inspect_case');
+  await call('inspect_evidence');
+  await call('preview_report', { actionId: 'review' });
+  session.decision = 'deny';
+  const url = '/api/bank/' + loaded.handle + '/observation';
+  const sample = await request(url);
+  assert.equal(sample.progress.decision, 'deny');
+  assert.equal(sample.receipt.status, 'pending');
+  assert.equal((await request(url)).history.length, 2);
+  await request(url, { decision: 'approve' }, 404);
+  assert.equal((await view(loaded.handle)).receipt.status, 'denied');
+});

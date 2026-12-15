@@ -44,11 +44,11 @@ export function bankRoutes({ live, bankPath, launchBank, progress, bankNow = Dat
     return { ...snapshot, history, exportDigest, analysis: analyze(snapshot.packet, snapshot.report),
       live, instruction, agentUrl: null, uncertain: live && !sessions.has(handle), ...sessions.get(handle) };
   }
-  async function refresh(handle) {
+  async function refresh(handle, recordDenial = true) {
     const current = view(handle);
     if (!current.agentUrl || !progress) return current;
     const info = await progress(current.agentUrl, current).catch(() => ({ status: 'unavailable' }));
-    if (info.decision === 'deny' && current.preview && current.receipt.status === 'pending') {
+    if (recordDenial && info.decision === 'deny' && current.preview && current.receipt.status === 'pending') {
       store.deny(handle, current.preview.proposalId);
     }
     return { ...view(handle), progress: info };
@@ -116,6 +116,11 @@ export function bankRoutes({ live, bankPath, launchBank, progress, bankNow = Dat
       const { handle, replayed } = await intake(source, req.headers['idempotency-key']);
       if (replayed) res.setHeader('idempotency-replayed', 'true');
       return json(res, replayed ? 200 : 201, view(handle));
+    }
+    // Benchmark reads cannot prompt, reconcile a denial or submit anything.
+    const observation = path.match(/^\/api\/bank\/([a-f0-9-]{36})\/observation$/)?.[1];
+    if (observation && req.method === 'GET') {
+      return json(res, 200, await refresh(observation, false));
     }
     const exportHandle = path.match(/^\/api\/bank\/([a-f0-9-]{36})\/filing\.json$/)?.[1];
     if (exportHandle && req.method === 'GET') {
