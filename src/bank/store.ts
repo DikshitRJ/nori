@@ -75,7 +75,7 @@ export function createBankStore(path = ':memory:', now = Date.now) {
     const receipt: Receipt = row.receipt ? JSON.parse(String(row.receipt))
       : { applied: false, status: row.denied ? 'denied' : 'pending' };
     const snapshot: Snapshot = {
-      handle, digest: String(row.digest), packet: JSON.parse(String(row.source)),
+      handle, digest: String(row.digest), packet: JSON.parse(String(row.source).replace(/^﻿/, '')),
       report: JSON.parse(String(row.report)), preview: row.preview ? JSON.parse(String(row.preview)) : null,
       receipt,
     };
