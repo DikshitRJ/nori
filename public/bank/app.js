@@ -387,6 +387,7 @@ export function controls(c) {
 
 const panels = {
   scope: { label:'Flag scope', draw:scopePanel },
+  days: { label:'By day', draw:dayPanel },
 }
 
 export function analysisMenu(data) {
@@ -418,6 +419,24 @@ export function scopePanel({analysis:a}) {
   ${a.flags.map(f=>html`<section class="record">
     <b>${f.transactionId} · ${f.status}</b>${refs(f.sources)}
   </section>`)}`
+}
+
+export function dayPanel({analysis:{days}}) {
+  if (!days.length) return html`<p>No dates with counted credits.</p>`
+  const peak = Math.max(...days.map(day=>day.ledgerPaise))
+  return html`
+    <p>Only dates with counted credits appear. Each bar is relative to the largest day. The running sum excludes withheld rows.</p>
+    <div class="key"><span>Family link</span><span>Other or unverified</span></div>
+    ${days.map(day=>html`<section class="record">
+      <div class="bar"><h3>${day.date}</h3><b>${money(day.ledgerPaise)}</b></div>
+      <svg class="distribution" width="100%" height="9" viewBox="0 0 100 9" preserveAspectRatio="none" aria-hidden="true">
+        <rect width="${100*day.ledgerPaise/peak}" height="9" fill="#f1b668"/>
+        <rect width="${100*day.familyPaise/peak}" height="9" fill="#157458"/>
+      </svg>
+      ${attribution(day)}
+      <p>Flagged · ${money(day.flaggedPaise)} · Running sum ${money(day.cumulativePaise)}</p>
+      ${refs(day.sources)}
+    </section>`)}`
 }
 
 function inspectPanel(c, name) {

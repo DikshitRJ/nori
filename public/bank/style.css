@@ -172,3 +172,5 @@ textarea { padding:16px; min-height:48vh; width:100%; border:1px solid #95b0a4; 
 .record .ref { background:white; border:1px solid var(--rule) }
 .record .ref[aria-expanded=true] { background:var(--leaf); color:white }
 .record .record { border-left:3px solid var(--leaf); border-radius:0; margin-top:10px; background:white }
+
+.distribution { display:block; margin-block:10px; background:var(--rule); border-radius:6px }

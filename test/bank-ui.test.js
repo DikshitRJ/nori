@@ -142,3 +142,16 @@ test('flag scope separates records outside the alert, conflicting rows and absen
   assert.match(scope,/T5 · missing/)
   assert.match(scope,/data-source="\/flaggedIds\/3"/)
 })
+
+import {dayPanel} from '../public/bank/app.js'
+
+test('daily chart labels exact paise and never invents activity for absent dates', () => {
+  const packet = sample('decoy')
+  packet.credits[3].paise = 1
+  const view = dayPanel(snapshot(packet)).value
+  assert.match(view,/Running sum ₹1,20,000.01/)
+  assert.match(view,/Flagged · ₹0.01/)
+  assert.doesNotMatch(view,/2026-12-02/)
+  packet.credits = []
+  assert.match(dayPanel(snapshot(packet)).value,/No dates with counted credits/)
+})
