@@ -1,3 +1,4 @@
+import { mcpReport } from './compact.js';
 import { isDeepStrictEqual as same } from 'node:util';
 
 // Check the host's chronological event stream after a turn. This is evidence
@@ -15,7 +16,11 @@ export function verifyTrace(events, { caseId, report, preview, receipt }) {
     || decode(call.function?.arguments)?.caseId !== caseId)) return 'Unexpected tool or case ID';
   const match = named('match_credits').at(-1);
   const plan = named('preview_register').at(-1);
-  if (!match || !same(decode(events[response(match)]?.content), report)) return 'Match report unconfirmed';
+  // Rebuild the one expected wire representation from the trusted snapshot.
+  // Do not accept a partial row list, alternative references or an unverified expansion.
+  if (!match || !Array.isArray(report?.rows)) return 'Match report unconfirmed';
+  const expectedMatch = mcpReport('match_credits', report);
+  if (!same(decode(events[response(match)]?.content), expectedMatch)) return 'Match report unconfirmed';
   const proposed = plan && decode(events[response(plan)]?.content);
   if (!proposed || proposed.caseId !== caseId || proposed.digest !== preview.digest) return 'Preview unconfirmed';
   const writes = named('apply_register');

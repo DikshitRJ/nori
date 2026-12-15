@@ -1,3 +1,4 @@
+import { mcpReport } from './compact.js';
 import { toolDefinitions, ToolError } from './tools.js';
 import { json } from './http.js';
 
@@ -48,7 +49,7 @@ export function handleMcp(req, res, register, body) {
       return error(-32602, 'Unknown tool.');
     }
     try {
-      const value = register.call(params.name, params.arguments);
+      const value = mcpReport(params.name, register.call(params.name, params.arguments));
       const content = [{ type: 'text', text: JSON.stringify(value) }];
       return result({ content, structuredContent: value, isError: false });
     } catch (cause) {
