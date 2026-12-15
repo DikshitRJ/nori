@@ -11,6 +11,7 @@
     "test": "node --test",
     "start": "node src/server.js",
     "score": "node eval/score.js",
-    "setup:forge": "npm install --prefix .live/runtime --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @truefoundry/trueforge@0.189.0"
+    "setup:forge": "npm install --prefix .live/runtime --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @truefoundry/trueforge@0.189.0",
+    "live": "node src/live.js"
   }
 }
