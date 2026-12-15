@@ -98,6 +98,66 @@ function development(): Scenario[] {
   return cases;
 }
 
+function challenge(): Scenario[] {
+  const cases: Scenario[] = [];
+  for (const seed of seeds.challenge) {
+    const make = (family: string) => {
+      const scenario = { ...base('challenge', seed), family };
+      cases.push(scenario);
+      return scenario;
+    };
+    const swap = make('new owner with a documented other role');
+    const last = { from: swap.packet.to, to: swap.packet.to };
+    swap.packet.evidence[0].to = swap.packet.credits[1].date;
+    swap.packet.evidence.push(
+      { ...last, type: 'ownership', rowId: 'O2', senderId: 'S', personId: 'Q' },
+      { ...last, type: 'relationship', rowId: 'R2', personId: 'Q', recipientPersonId: 'D', role: 'other' },
+    );
+    replaceBooking(swap.expected, 2, { verdict: 'other', personId: 'Q', role: 'other',
+      ownerIds: ['O2'], relationshipIds: ['R2'] });
+    swap.expected.actions = [action('other', 'R2')];
+
+    const disputed = make('owner and relationship conflicts on different days');
+    const first = { from: disputed.packet.from, to: disputed.packet.from };
+    disputed.packet.evidence.push(
+      { ...first, type: 'ownership', rowId: 'O2', senderId: 'S', personId: 'Q' },
+      { ...last, type: 'relationship', rowId: 'R2', personId: 'P', recipientPersonId: 'D', role: 'parent' },
+    );
+    replaceBooking(disputed.expected, 0, { verdict: 'owner_conflict', ownerIds: ['O1', 'O2'] });
+    replaceBooking(disputed.expected, 2, { verdict: 'relationship_conflict', personId: 'P',
+      ownerIds: ['O1'], relationshipIds: ['R1', 'R2'] });
+    disputed.expected.actions = [action('owner_conflict', 'O1', 'O2'), action('relationship_conflict', 'R1', 'R2')];
+
+    const mixed = make('one-paisa duplicate, absent flag and scope exclusion');
+    const changed = mixed.packet.credits[2];
+    mixed.packet.credits.push({ ...changed, rowId: 'C4', paise: changed.paise + 1 },
+      { ...mixed.packet.credits[0], rowId: 'C5', recipientId: 'OUT' });
+    mixed.packet.flaggedIds.push('MISSING');
+    mixed.expected.transfers.pop();
+    mixed.expected.ledgerPaise -= changed.paise;
+    mixed.expected.familyPaise -= changed.paise;
+    mixed.expected.partial = true;
+    mixed.expected.exclusions = [
+      { transactionId: 'T1', reason: 'wrong_recipient', creditIds: ['C5'] },
+      { transactionId: 'T3', reason: 'conflicting_duplicate', creditIds: ['C3', 'C4'] },
+    ];
+    mixed.expected.missingFlags = ['MISSING'];
+    mixed.expected.actions = [action('conflicting_duplicate', 'C3', 'C4'), action('missing_flag', '/flaggedIds/2'),
+      action('scope', 'C5')];
+
+    const gaps = make('ownership starts late and relationship ends early');
+    const middle = gaps.packet.credits[1].date;
+    gaps.packet.evidence[0].from = middle;
+    gaps.packet.evidence[1].to = middle;
+    gaps.packet.evidence.push({ ...first, type: 'assertion', rowId: 'A1', transactionId: 'T3', claim: 'Spouse' });
+    replaceBooking(gaps.expected, 0, { verdict: 'missing_owner' });
+    replaceBooking(gaps.expected, 2, { verdict: 'missing_relationship', personId: 'P', ownerIds: ['O1'] });
+    gaps.expected.unusedEvidenceIds = ['A1'];
+    gaps.expected.actions = [action('missing_owner', 'C1'), action('missing_relationship', 'C3', 'O1')];
+  }
+  return cases;
+}
+
 export function scenarios(): Scenario[] {
-  return development();
+  return [...development(), ...challenge()];
 }

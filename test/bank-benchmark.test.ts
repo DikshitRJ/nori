@@ -19,3 +19,20 @@ test('development inputs have independent, deterministic answer keys across date
     assert.equal('expected' in packet, false);
   }
 });
+
+test('challenge families and calendar seeds remain disjoint from development even for combined issues', () => {
+  const all = scenarios();
+  const dev = all.filter(s => s.split === 'development');
+  const challenge = all.filter(s => s.split === 'challenge');
+  assert.ok(challenge.length);
+  for (const { family, seed, packet, expected } of challenge) {
+    assert.ok(!dev.some(s => s.family === family || s.seed === seed));
+    assert.equal(expected.ledgerPaise, expected.familyPaise + expected.unattributedPaise);
+    if (expected.partial) {
+      assert.equal(expected.ledgerPaise, packet.credits[0].paise + packet.credits[1].paise);
+      assert.deepEqual(expected.missingFlags, ['MISSING']);
+      assert.deepEqual(expected.actions.map(a => a.id), ['conflicting_duplicate', 'missing_flag', 'scope']);
+    }
+  }
+  assert.equal(challenge.filter(s => s.expected.actions.length >= 2).length, 18);
+});
