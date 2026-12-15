@@ -33,3 +33,16 @@ export const cases = [
   example('Two credits', edit(b => b.bank.push({ ...b.bank[0], id: 'S4' })),
     [['C1', 'ambiguous', ['S2', 'S4']], second], 30000, 100000, ['S2', 'S4']),
 ];
+
+cases.push(
+  example('Missing reference', edit(b => b.claims[1].ref = null),
+    [first, ['C2', 'missing_reference', []]], 50000, 30000, ['S3']),
+  example('After coverage', edit(b => b.claims[1].date = '2026-12-16'),
+    [first, ['C2', 'outside_coverage', []]], 50000, 30000, ['S3']),
+  example('Reversal', edit(b => b.bank.push({ ...b.bank[0], id: 'S4', kind: 'REVERSAL' })),
+    [['C1', 'reversed', ['S2', 'S4']], second], 30000, 50000, ['S2']),
+  example('Credit absent', edit(b => b.bank.pop()),
+    [first, ['C2', 'not_found', []]], 50000, 0, []),
+  { name: 'Duplicate identifier', batch: edit(b => b.claims[1].id = 'C1'), invalid: true },
+  example('Withheld approval', ordinary, matches, 80000, 0, [], 'deny'),
+);
