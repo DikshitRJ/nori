@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -120,4 +123,28 @@ test('every raw credit appears in the control totals once, and missing flags hav
   assert.equal(report.unfiled.ledgerPaise, '12000000');
   assert.equal(report.evidence.fundsOrigin, 'unverified');
   assert.equal(report.evidence.alertDisposition, 'open');
+});
+
+test('the CLI accepts explicit UTC, masks identifiers and emits no partial report after integrity failure', t => {
+  const { path, submit, store } = register(t);
+  const handle = submit('ordinary', 'submit');
+  const packet = store.view(handle);
+  const command = fileURLToPath(new URL('../eval/bank-register.ts', import.meta.url));
+  const run = (time: string) => spawnSync(process.execPath, [command, path, '--as-of', time], { encoding: 'utf8' });
+  const result = run('2026-12-02T12:00:00Z');
+  assert.equal(result.status, 0);
+  assert.equal(result.stderr, '');
+  assert.deepEqual(JSON.parse(result.stdout), { ok: true, ...registerReport(path, start) });
+  for (const text of [path, handle, packet.digest, packet.packet.alertReason, packet.packet.caseId,
+    packet.receipt.receiptId!, packet.receipt.reportId!, packet.preview!.proposalId]) {
+    assert.ok(!result.stdout.includes(text));
+  }
+  assert.equal(run('2026-02-30T12:00:00Z').status, 2);
+  const db = new DatabaseSync(path);
+  db.exec("UPDATE filings SET receipt = 'damaged'");
+  db.close();
+  const failed = run('2026-12-02T12:00:00.500Z');
+  assert.equal(failed.status, 1);
+  assert.equal(failed.stdout, '{"ok":false}\n');
+  assert.equal(failed.stderr, '');
 });
