@@ -37,8 +37,17 @@ export function sensitivity(packet: Packet, report: Report) {
       : type === 'assertion' ? 'assertion_only' : 'redundant_support';
     counts[effect]++;
     const conflictsRemoved = affected.filter(t => conflict(t.from) && !conflict(t.to)).map(t => t.transactionId);
+    // A single document may support one day and conflict on another. An
+    // unchanged net amount can conceal two offsetting classification changes.
+    const lostFamilyPaise = affected.reduce((n, t) => n + (t.from === 'family' ? t.paise : 0), 0);
+    const gainedFamilyPaise = affected.reduce((n, t) => n + (t.to === 'family' ? t.paise : 0), 0);
+    const deltaFamilyPaise = alternate.familyPaise - familyPaise;
+    if (gainedFamilyPaise - lostFamilyPaise !== deltaFamilyPaise ||
+        report.unattributedPaise - alternate.unattributedPaise !== deltaFamilyPaise) {
+      throw new Error('Evidence replay does not reconcile to the changed bookings.');
+    }
     return { rowId, type, effect, supportCount, affected, conflictsRemoved,
-      deltaFamilyPaise: alternate.familyPaise - familyPaise };
+      gainedFamilyPaise, lostFamilyPaise, deltaFamilyPaise };
   });
   rows.sort((a, b) => a.rowId < b.rowId ? -1 : a.rowId > b.rowId ? 1 : 0);
   return { ledgerPaise, familyPaise, partial, rows, counts };
