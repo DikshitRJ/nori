@@ -277,3 +277,24 @@ function claims({batch, view}) {
     ${rows.map(row => claimLine(row, batch, row.id === first.id))}
   </section>`
 }
+
+function statement({batch, view}) {
+  const {rows, unassignedIds} = view.report
+  return html`
+    <details class="card statement" ${unassignedIds.length ? 'open' : ''}>
+      <summary>Bank statement</summary>
+      <div class="statement-body">
+        <p class="muted">Gross unassigned includes every unallocated credit. Reversals appear separately and do not reduce that total.</p>
+        ${!batch.bank.length ? html`<p>This statement contains no rows.</p>` : ''}
+        ${batch.bank.map(item => {
+          const related = rows.filter(row => row.bankIds.includes(item.id))
+          const assigned = related.find(row => row.status === 'verified')
+          const status = item.kind === 'REVERSAL' ? 'Reversal' : assigned ? 'Allocated to ' + assigned.id : 'Unassigned'
+          return html`<div class="statement-row">
+            ${evidence(item)}
+            <div class="muted">${status} · ${related.length ? 'Referenced by ' + related.map(c => c.id).join(', ') : 'No linked claims'}</div>
+          </div>`
+        })}
+      </div>
+    </details>`
+}
