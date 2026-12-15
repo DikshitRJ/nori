@@ -115,8 +115,33 @@ export function consistentUpdate(current, next) {
     receipt.reportDigest === preview.reportDigest)
 }
 
+export function previewExpired(data, now = Date.now()) {
+  if (!data?.preview || data.receipt.status !== 'pending') return false
+  const end = Date.parse(data.preview.expiresAt)
+  return !Number.isFinite(end) || now >= end
+}
+
+// The server is authoritative. Check again at the click boundary in case
+// the tab slept across the deadline and its wake-up timer fired late.
+function watchDeadline(c) {
+  clearTimeout(c.timer)
+  if (!c.data?.preview || c.data.receipt.status !== 'pending' || c.busy) return
+  const check = () => {
+    if (previewExpired(c.data)) {
+      const alert = c.el.querySelector('[data-expiry]')
+      if (alert) alert.hidden = false
+      const approve = c.el.querySelector('[data-act=approve]')
+      if (approve) approve.disabled = true
+    } else {
+      c.timer = setTimeout(check, Math.min(600000, Date.parse(c.data.preview.expiresAt) - Date.now()))
+    }
+  }
+  check()
+}
+
 function update(c, decision) {
   const {handle,live,preview,receipt} = c.data
+  if (decision === 'approve' && previewExpired(c.data)) return watchDeadline(c)
   if (decision && (live || !preview || receipt.applied || c.denied || c.unknown)) return
   perform(c, decision ? 'Checking decision…' : 'Reading receipt…', async () => {
     if (decision) c.unknown = true
@@ -306,7 +331,8 @@ function controls(c) {
       html`
         ${preview ? html`<p>Proposed status · <b>${preview.status}</b></p>
           <small>Proposal ID · <code>${preview.proposalId}</code></small>
-          <small>Expires ${new Date(preview.expiresAt).toLocaleString()}</small>` : ''}
+          <small>Expires ${new Date(preview.expiresAt).toLocaleString()}</small>
+          <p role="alert" hidden data-expiry>Preview expired or deadline unavailable. Do not approve. Refresh the receipt and check for an existing filing before starting a new review.</p>` : ''}
         ${live ? html`<p>${preview ? 'Compare the proposal ID and input digest with the TrueForge preview. Choose Approve once or deny there, then refresh here to check the receipt.' : 'Refresh this panel after the agent previews its report. Compare the proposal ID and input digest before choosing Approve once or denying in TrueForge. Refresh again to check the receipt.'}</p>
           <small>Input digest · SHA-256 <code>${digest}</code></small>` :
           preview ? html`<div class="tools">
@@ -434,6 +460,7 @@ function render(c) {
     ${c.data ? outcome(c) : intake(c)}`.value
   c.el.setAttribute('aria-busy',String(Boolean(c.busy)))
   if (c.busy) c.el.querySelectorAll('button,input').forEach(el=>el.disabled=true)
+  watchDeadline(c)
   if (focus && !c.busy) c.el.focus({preventScroll:true})
   compare()
 }

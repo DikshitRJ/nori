@@ -72,3 +72,15 @@ test('receipt refresh requires the same case, proposal and decision', () => {
   assert.equal(consistentUpdate({...pending,receipt:{applied:false,status:'denied'}},filed),false)
   assert.equal(consistentUpdate(filed,{...filed,receipt:{...filed.receipt,receiptId:'other'}}),false)
 })
+
+import {previewExpired} from '../public/bank/app.js'
+
+test('the bank desk blocks approval at the expiry boundary and keeps completed receipts readable', () => {
+  const snapshot = {preview:{expiresAt:'2026-12-01T14:00:00Z'},receipt:{status:'pending'}}
+  const end = Date.parse(snapshot.preview.expiresAt)
+  assert.equal(previewExpired(snapshot,end-1),false)
+  assert.equal(previewExpired(snapshot,end),true)
+  assert.equal(previewExpired({...snapshot,preview:{}},end),true)
+  assert.equal(previewExpired({...snapshot,receipt:{status:'denied'}},end),false)
+  assert.equal(previewExpired({...snapshot,receipt:{status:'documented'}},end),false)
+})
