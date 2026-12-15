@@ -48,3 +48,17 @@ test('locations resolve a bad value under CRLF and anchor missing keys to the co
   assert.equal(missing.code, 'missing_field');
   assert.equal(missing.column, JSON.stringify(packet).indexOf('"evidence":[{') + '"evidence":['.length + 1);
 });
+
+test('duplicate diagnostics cite the second occurrence and the original in the correct namespace', () => {
+  const packet = ordinary();
+  packet.evidence[1].rowId = packet.credits[1].rowId;
+  const repeated = errorFor(JSON.stringify(packet));
+  assert.equal(repeated.code, 'duplicate_id');
+  assert.deepEqual(repeated.pointers, ['/evidence/1/rowId', '/credits/1/rowId']);
+  packet.flaggedIds.push(packet.flaggedIds[2]);
+  assert.deepEqual(errorFor(JSON.stringify(packet)).pointers, ['/flaggedIds/4', '/flaggedIds/2']);
+  const bad = ordinary();
+  bad.credits[2].rowId = bad.credits[0].rowId;
+  bad.evidence = null;
+  assert.deepEqual(errorFor(JSON.stringify(bad)).pointers, ['/credits/2/rowId', '/credits/0/rowId']);
+});

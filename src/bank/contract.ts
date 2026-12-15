@@ -52,8 +52,29 @@ function intakeError(error: unknown): Diagnostic {
 // Missing properties point to the enclosing object where they must be added.
 function locate(source: string, error: Diagnostic) {
   if (['invalid_json', 'file_limit', 'duplicate_field', 'invalid_packet'].includes(error.code)) return error;
-  const { pointers } = parseSource(source);
+  const { data, pointers } = parseSource(source);
   const path = error.pointers[0];
+  if (error.code === 'duplicate_id') {
+    // Alert IDs are unique within the flags. Source row IDs share a separate
+    // namespace across both record lists. Transaction IDs can repeat.
+    const seen = new Map<string, string>();
+    const remember = (id: string, ptr: string) => {
+      if (ptr === path) {
+        const previous = seen.get(id);
+        if (previous) error.pointers.push(previous);
+      } else if (!seen.has(id)) seen.set(id, ptr);
+    };
+    if (path.startsWith('/flaggedIds/')) {
+      data.flaggedIds.forEach((id: string, i: number) => remember(id, '/flaggedIds/' + i));
+    } else {
+      for (const key of ['credits', 'evidence']) {
+        if (!Array.isArray(data[key])) continue;
+        data[key].forEach((row: { rowId?: string } | null, i: number) => {
+          if (typeof row?.rowId === 'string') remember(row.rowId, '/' + key + '/' + i + '/rowId');
+        });
+      }
+    }
+  }
   const point = pointers[path]?.value ?? pointers[path.slice(0, path.lastIndexOf('/'))]?.value;
   return point ? { ...error, line: point.line + 1, column: point.column + 1 } : error;
 }
