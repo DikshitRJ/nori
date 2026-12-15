@@ -26,7 +26,7 @@ function newCase() {
 
 async function request(path, data) {
   const res = await fetch(path, data === undefined ? {} : {
-    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
+    method:'POST', headers:{'Content-Type':'application/json'}, body:typeof data === 'string' ? data : JSON.stringify(data)
   })
   const json = await res.json()
   if (!res.ok) throw new Error(json.error || 'Request failed. Check the local server.')
@@ -157,7 +157,9 @@ function readFile(files) {
   run(active, async () => {
     if (count !== 1 || !/\.json$/i.test(file.name)) throw new Error('Choose one synthetic JSON file.')
     if (file.size > 65536) throw new Error('Choose a JSON file no larger than 64 KiB.')
-    active.draft = await file.text()
+    try {
+      active.draft = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(await file.arrayBuffer())
+    } catch { throw new Error('Upload a UTF-8 JSON file.') }
     active.name = file.name
   })
 }
@@ -208,6 +210,7 @@ function results(active) {
     </div>
     ${view.live ? handoff(active) : ''}
     ${totals(view)}
+    ${control(view)}
     <div class="grid">
       <div class="stack">${claims(active)}${statement(active)}</div>
       <aside class="stack">${register(active)}${view.live ? '' : handoff(active)}</aside>
@@ -221,7 +224,8 @@ root.addEventListener('click', e => {
     let batch
     try { batch = JSON.parse(active.draft) }
     catch { throw new Error('Invalid JSON. Check quotation marks, commas and brackets in the batch.') }
-    const view = await request('/api/cases', batch)
+    const view = await request('/api/cases', active.draft)
+    active.source = active.draft
     active.expanded.clear()
     active.batch = batch
     active.loadedName = active.name || 'Manual input'
@@ -241,14 +245,52 @@ const labels = {
   not_found:'Not found', conflict:'Conflict'
 }
 
+function control({report, evidence}) {
+  const {verifiedPaise, unassignedPaise, unmatchedReversalIds} = report
+  const balanced = verifiedPaise + unassignedPaise === evidence.grossPaise
+  return html`<section class="card pad control">
+    <div class="between"><h3>Credit check · ${balanced ? 'Balanced' : 'Investigate'}</h3>
+    <b>${money(verifiedPaise)} + ${money(unassignedPaise)} = ${money(evidence.grossPaise)} gross</b></div>
+    ${unmatchedReversalIds.length ? html`<p class="warning">Unlinked reversals · ${unmatchedReversalIds.join(', ')}. Check the earlier statement. Excluded from gross credits.</p>` : ''}
+    <details><summary>Source fingerprint</summary><code>SHA-256 · ${evidence.digest}</code></details>
+  </section>`
+}
+
 function evidence(row) {
+  const active = cases[current]
+  const loc = active.view.evidence.locations.find(item => item.id === row.id)
+  const field = loc.fields.paise
+
   return html`
     <div class="source">
       <b>${row.id} · ${row.kind || 'Claim'}</b>
       <span>${row.date}</span><code>${row.ref ?? 'No reference'}</code>
       <b>${money(row.paise)}</b>
+      <button class="jump" data-row="${row.id}">${loc.path}/paise · line ${field.line} ↗</button>
     </div>`
 }
+
+// Always read from the submitted text. Editing a draft cannot change an old citation.
+root.addEventListener('click', e => {
+  const hit = e.target.closest('[data-row]')
+  if (!hit) return
+  const active = cases[current]
+  const loc = active.view.evidence.locations.find(item => item.id === hit.dataset.row)
+  const dialog = document.createElement('dialog')
+  dialog.className = 'source-view'
+  dialog.setAttribute('aria-label','Source fields for ' + loc.id)
+  dialog.innerHTML = html`<div class="between"><h2>${loc.id} · Source evidence</h2>
+    <form method="dialog"><button>Close</button></form></div>
+    <p class="muted">${active.loadedName} · ${loc.path}</p>
+    ${Object.entries(loc.fields).map(([key, field]) => html`<div class="raw">
+      <b>${key}</b><code>Line ${field.line}, col ${field.column}</code>
+      <mark>${active.source.slice(field.start, field.end)}</mark>
+    </div>`)}
+    <p class="muted">Original JSON tokens · Amounts in paise</p>`.value
+  document.body.append(dialog)
+  dialog.addEventListener('close', () => { dialog.remove(); hit.focus() }, {once:true})
+  dialog.showModal()
+})
 
 function claimLine(row, batch, expanded) {
   const original = batch.claims.find(claim => claim.id === row.id)
@@ -290,7 +332,7 @@ function claims({batch, view}) {
 function statement({batch, view}) {
   const {rows, unassignedIds} = view.report
   return html`
-    <details class="card statement" data-panel="bank" ${unassignedIds.length ? 'open' : ''}>
+    <details class="card statement" data-panel="bank" ${unassignedIds.length || view.report.unmatchedReversalIds.length ? 'open' : ''}>
       <summary>Bank statement</summary>
       <div class="statement-body">
         <p class="muted">Gross unassigned includes every unallocated credit. Reversals appear separately and do not reduce that total.</p>

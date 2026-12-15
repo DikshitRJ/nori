@@ -130,3 +130,19 @@ details[open] > summary::after { transform:rotate(225deg) }
 .handoff summary { list-style:none; color:var(--accent); font-size:.85rem; font-weight:600; display:flex; align-items:center; gap:10px }
 .handoff details[open] summary { margin-bottom:10px }
 .handoff:has(details) { gap:7px; padding-block:14px }
+.desk-link { color:#bcf5d2; font-weight:600; font-size:.85rem }
+.control { display:grid; gap:8px; overflow-wrap:anywhere; padding-block:14px }
+.control summary { cursor:pointer; font-size:.85rem; color:var(--accent) }
+.warning { color:var(--amber); font-weight:600 }
+button.jump { grid-column:1/-1; justify-self:start; padding:4px 0; background:transparent; color:var(--accent); border:0; font-size:.8rem }
+.source-view { border:none; color:var(--ink); border-radius:16px; padding:22px; width:min(94vw,580px); margin:auto; overflow-wrap:anywhere }
+.source-view::backdrop { background:#09272299 }
+.source-view p { margin:12px 0 }
+.raw { display:grid; grid-template-columns:1fr 1.4fr 1fr; gap:8px; padding:12px 0; border-top:1px solid var(--line) }
+.raw mark { color:var(--ink); background:#cff7df; font: .9rem monospace; padding:3px; justify-self:end }
+@media (max-width:650px) {
+ .header-inner { flex-wrap:wrap; padding-block:10px; row-gap:6px }
+ .mode { width:100%; max-width:none }
+ .raw { grid-template-columns:1fr 1fr }
+ .raw mark { grid-column:1/-1; justify-self:start }
+}
