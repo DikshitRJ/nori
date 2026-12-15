@@ -155,3 +155,17 @@ test('daily chart labels exact paise and never invents activity for absent dates
   packet.credits = []
   assert.match(dayPanel(snapshot(packet)).value,/No dates with counted credits/)
 })
+
+import {senderPanel} from '../public/bank/app.js'
+
+test('the sender view separates display name collisions and escapes customer text', () => {
+  const packet = sample('decoy')
+  for (const c of packet.credits) c.displayName = '<b>same</b>'
+  const markup = senderPanel(snapshot(packet)).value
+  assert.match(markup,/Shared display name/)
+  assert.match(markup,/&lt;b&gt;same&lt;\/b&gt;/)
+  assert.doesNotMatch(markup,/<b>same<\/b>/)
+  assert.match(markup,/AC1 · ₹1,20,000.00[\s\S]*?75.00%/)
+  assert.match(markup,/AC2 · ₹40,000.00[\s\S]*?25.00%/)
+  assert.match(markup,/one or more dates · None/)
+})

@@ -387,6 +387,7 @@ export function controls(c) {
 
 const panels = {
   scope: { label:'Flag scope', draw:scopePanel },
+  senders: { label:'Senders', draw:senderPanel },
   days: { label:'By day', draw:dayPanel },
 }
 
@@ -419,6 +420,26 @@ export function scopePanel({analysis:a}) {
   ${a.flags.map(f=>html`<section class="record">
     <b>${f.transactionId} · ${f.status}</b>${refs(f.sources)}
   </section>`)}`
+}
+
+export function senderPanel({analysis:{senders,collisions}}) {
+  if (!senders.length) return html`<p>No sender accounts with counted credits.</p>`
+  return html`
+    <p>Shares use the counted total. Percentages are rounded to two decimals and can hide very small credits. Verify amounts against the cited rows.</p>
+    ${collisions.map(c=>html`<section class="record">
+      <h3 class="warn">Shared display name · <bdi>${c.displayName}</bdi></h3>
+      <p>${c.senderIds.join(', ')} remain separate accounts. The name cannot verify an owner.</p>
+      ${refs(c.sources)}
+    </section>`)}
+    ${senders.map(t=>html`<section class="record">
+      <div class="bar"><h3>${t.senderId} · ${money(t.ledgerPaise)}</h3><b>${(t.shareBps/100).toFixed(2)}%</b></div>
+      <svg class="distribution" width="100%" height="9" viewBox="0 0 100 9" preserveAspectRatio="none" aria-hidden="true">
+        <rect width="${t.shareBps/100}" height="9" fill="#345872"/>
+      </svg>
+      ${attribution(t)}
+      <p>Documented owners on one or more dates · ${t.personIds.join(', ') || 'None'}</p>
+      ${refs(t.sources)}
+    </section>`)}`
 }
 
 export function dayPanel({analysis:{days}}) {
