@@ -366,6 +366,43 @@ function metrics(progress) {
     <div><dt>${label}</dt><dd>${value}${unit}</dd></div>`)}</dl>` : ''
 }
 
+function fileCheck(digest) {
+  if (!digest) return ''
+  return html`<div class="file-check">
+    <small>Export file · SHA-256 <code>${digest}</code></small>
+    <p>Check a saved copy against this digest on this device. The file stays in this tab.</p>
+    ${action('verify','Check saved report','quiet')}
+    <input type="file" data-verify accept=".json,application/json" hidden>
+    <output aria-live="polite"></output>
+  </div>`
+}
+
+export async function fileMatches(file,digest) {
+  if (file.size > 2*1024*1024) throw new Error('Select a Nori filing up to 2 MiB.')
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))
+  return [...hash].map(byte=>byte.toString(16).padStart(2,'0')).join('')===digest
+}
+
+async function verifyFile(c,input) {
+  const panel = input.closest('.file-check')
+  const button = panel.querySelector('button')
+  const result = panel.querySelector('output')
+  const file = input.files[0]
+  input.value = ''
+  button.disabled = true
+  result.textContent = 'Checking file…'
+  try {
+    const match = await fileMatches(file,c.data.exportDigest)
+    result.textContent = match ? 'Exact byte match for this export.' : 'Digest mismatch. Do not rely on this copy.'
+    result.className = match?'ok':'warn'
+  } catch (error) {
+    result.textContent = 'File check unavailable. '+error.message
+    result.className = 'warn'
+  } finally {
+    button.disabled = false
+  }
+}
+
 export function controls(c) {
   const {live,agentUrl,preview,receipt,progress:p,uncertain,handle,digest,instruction} = c.data
   const denied = receipt.status === 'denied' || c.denied || p?.decision === 'deny'
@@ -381,7 +418,8 @@ export function controls(c) {
           <dt>${key}</dt><dd>${receipt[key] || 'Unavailable'}</dd></div>`)}</dl>
       </div>
       <a class="export" href="/api/bank/${encodeURIComponent(handle)}/filing.json" download>Export filed report ↓</a>
-      <small>Keep the local evidence file private. Match its input and report digests to the receipt above.</small>` : denied ? html`<p role="status"><b>Denied.</b> No report filed.</p>` :
+      <small>Keep the local evidence file private. Match its input and report digests to the receipt above.</small>
+      ${fileCheck(c.data.exportDigest)}` : denied ? html`<p role="status"><b>Denied.</b> No report filed.</p>` :
       c.unknown || p?.decision === 'allow' ? html`<p role="alert">Decision unconfirmed. Refresh to read the receipt before taking further action.</p>` :
       html`
         ${preview ? html`<p>Proposed status · <b>${preview.status}</b></p>
@@ -718,6 +756,7 @@ function comparePair(e) {
 function setup(c) {
   c.el.tabIndex = -1
   c.el.addEventListener('change', e=>{
+    if (e.target.files?.length && e.target.hasAttribute('data-verify')) return verifyFile(c,e.target)
     if (e.target.files?.length) readFile(c,e.target.files[0])
     if (e.target.hasAttribute('data-flag')) {
       c.flagOnly = e.target.checked
@@ -764,6 +803,7 @@ function setup(c) {
       open('Case '+c.slot+' · Alert and coverage',recordGrid(header,''))
     }
     if (act==='input') open('Case '+c.slot+' · Submitted packet',html`<pre>${c.draft}</pre>`)
+    if (act==='verify') c.el.querySelector('[data-verify]').click()
     if (act==='upload') c.el.querySelector('input[type=file]').click()
     if (act==='edit') edit(c)
     if (act==='reset') sample(c,c.sample)

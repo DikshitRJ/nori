@@ -244,3 +244,19 @@ test('validation failures prompt an edit while a lost server response permits ke
   await assert.rejects(submitDraft(panel),/Request failed/)
   assert.ok(panel.requestKey)
 })
+
+import {fileMatches} from '../public/bank/app.js'
+import {createHash} from 'node:crypto'
+
+test('file check compares exact export bytes locally and rejects oversized selections before reading', async () => {
+  const body = '{"currency":"INR","amount":42}'
+  const digest = createHash('sha256').update(body).digest('hex')
+  const file = value => new File([value],'synthetic.json')
+  assert.equal(await fileMatches(file(body),digest),true)
+  assert.equal(await fileMatches(file(body+'\n'),digest),false)
+  await assert.rejects(fileMatches({size:2*1024*1024+1},digest),/up to 2 MiB/)
+  const view = receipt => controls({data:{handle:'review',receipt,exportDigest:digest}}).value
+  assert.match(view({applied:true}),/Check saved report/)
+  assert.ok(view({applied:true}).includes(digest))
+  assert.doesNotMatch(view({applied:false}),/Check saved report/)
+})

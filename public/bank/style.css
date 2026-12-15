@@ -174,3 +174,7 @@ textarea { padding:16px; min-height:48vh; width:100%; border:1px solid #95b0a4; 
 .record .record { border-left:3px solid var(--leaf); border-radius:0; margin-top:10px; background:white }
 
 .distribution { display:block; margin-block:10px; background:var(--rule); border-radius:6px }
+
+.file-check { background:var(--paper); border-radius:10px; padding:12px }
+.file-check code,.file-check output { display:block; margin-block:6px }
+.file-check p { font-size:.8rem; margin-bottom:10px }
