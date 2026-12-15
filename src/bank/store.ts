@@ -62,6 +62,13 @@ function checkedPreview(s: Snapshot, stored: unknown): Preview {
   return expected;
 }
 
+function receiptFor(p: Preview, receiptId: string, reportId: string): Receipt {
+  return {
+    applied: true, proposalId: p.proposalId, digest: p.digest, reportDigest: p.reportDigest,
+    status: p.status, receiptId, reportId,
+  };
+}
+
 // Snapshots and proposals are private staging data. Only the filings table
 // represents a consequential change to the mock register.
 export function createBankStore(path = ':memory:', now = Date.now) {
@@ -102,7 +109,7 @@ export function createBankStore(path = ':memory:', now = Date.now) {
   }
 
   function view(handle: string): Snapshot {
-    const row = db.prepare(`SELECT p.*, q.preview, q.denied, f.receipt, f.report AS filed
+    const row = db.prepare(`SELECT p.*, q.preview, q.denied, f.proposal, f.receipt, f.report AS filed
       FROM packets p LEFT JOIN proposals q USING(handle)
       LEFT JOIN filings f USING(handle) WHERE handle = ?`).get(handle);
     if (!row) throw new ToolError('Unknown bank case.');
@@ -117,17 +124,24 @@ export function createBankStore(path = ':memory:', now = Date.now) {
     }
     const report = review(packet);
     if (JSON.stringify(report) !== row.report) throw new ToolError('Report does not match the input evidence.');
-    const receipt: Receipt = row.receipt ? JSON.parse(String(row.receipt))
-      : { applied: false, status: row.denied ? 'denied' : 'pending' };
+    if (row.preview !== null && row.denied !== 0 && row.denied !== 1) {
+      throw new ToolError('Invalid proposal decision.');
+    }
     const snapshot: Snapshot = {
       handle, digest: String(row.digest), packet, report, preview: null,
-      receipt,
+      receipt: { applied: false, status: row.denied ? 'denied' : 'pending' },
     };
     if (row.preview !== null) snapshot.preview = checkedPreview(snapshot, row.preview);
     const p = snapshot.preview;
-    if (receipt.applied && (!p || receipt.proposalId !== p.proposalId || receipt.digest !== p.digest ||
-        receipt.status !== p.status || receipt.reportDigest !== p.reportDigest || sha(String(row.filed)) !== p.reportDigest)) {
-      throw new ToolError('Filing unconfirmed. Check stored report and receipt.');
+    if (row.receipt !== null) {
+      if (!p || row.denied !== 0 || row.proposal !== p.proposalId || sha(String(row.filed)) !== p.reportDigest) {
+        throw new ToolError('Filing unconfirmed. Check stored report and receipt.');
+      }
+      const { receiptId, reportId } = readObject(row.receipt);
+      snapshot.receipt = receiptFor(p, checkedId(receiptId), checkedId(reportId));
+      if (JSON.stringify(snapshot.receipt) !== row.receipt) {
+        throw new ToolError('Receipt differs from the proposed filing.');
+      }
     }
     return snapshot;
   }
@@ -160,10 +174,7 @@ export function createBankStore(path = ':memory:', now = Date.now) {
         db.prepare('UPDATE proposals SET denied = 1 WHERE handle = ?').run(handle);
       } else {
         if (now() >= Date.parse(p.expiresAt)) throw new ToolError('Preview expired. No report filed.');
-        const receipt: Receipt = {
-          applied: true, proposalId, digest: p.digest, reportDigest: p.reportDigest, status: p.status,
-          receiptId: randomUUID(), reportId: randomUUID(),
-        };
+        const receipt = receiptFor(p, randomUUID(), randomUUID());
         db.prepare('INSERT INTO filings VALUES (?, ?, ?, ?)').run(
           handle, proposalId, content(s, p.action, p.status), JSON.stringify(receipt));
       }

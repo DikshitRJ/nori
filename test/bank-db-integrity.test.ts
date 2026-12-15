@@ -59,3 +59,27 @@ test('a damaged expiry or substituted action cannot produce a filing', t => {
   assert.throws(() => store.view(handle), /Unreadable bank record/);
   assert.equal(db.prepare('SELECT * FROM filings').get(), undefined);
 });
+
+test('readback and replay require a matching filing, proposal and canonical applied receipt', t => {
+  const { db, handle, store } = fixture(t);
+  const p = store.preview(handle, 'missing_owner');
+  const receipt = store.submit(handle, p.proposalId);
+  const report = String(db.prepare('SELECT report FROM filings').get()?.report);
+  for (const damage of [
+    "UPDATE filings SET report = '{}'",
+    "UPDATE filings SET proposal = 'wrong'",
+    'UPDATE proposals SET denied = 1',
+    'UPDATE proposals SET denied = 2',
+    "UPDATE filings SET receipt = ''",
+    "UPDATE filings SET receipt = json_remove(receipt, '$.reportId')",
+    "UPDATE filings SET receipt = json_set(receipt, '$.applied', json('false'))",
+  ]) {
+    db.exec(damage);
+    assert.throws(() => store.view(handle));
+    assert.throws(() => store.submit(handle, p.proposalId));
+    db.prepare('UPDATE filings SET report = ?, proposal = ?, receipt = ?')
+      .run(report, p.proposalId, JSON.stringify(receipt));
+    db.exec('UPDATE proposals SET denied = 0');
+    assert.deepEqual(store.view(handle).receipt, receipt);
+  }
+});
