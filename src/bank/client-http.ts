@@ -12,14 +12,24 @@ export class BankClientError extends Error {
 
 // Keep error bodies, submitted fields, URL handles and caller abort reasons
 // out of thrown errors. Use one deadline for the complete body, not each chunk.
-export async function readLocal(url: string, signal: AbortSignal) {
-  if (!/^http:\/\/127\.0\.0\.1:\d{1,5}\/api\/(?:mode|bank\/[0-9a-f-]{36}\/observation)$/.test(url)) {
+type Upload = { source: string; key: string };
+export async function readLocal(url: string, signal: AbortSignal, upload?: Upload) {
+  if (upload) {
+    if (!/^http:\/\/127\.0\.0\.1:\d{1,5}\/api\/bank$/.test(url) ||
+        !/^[A-Za-z0-9_-]{16,96}$/.test(upload.key)) throw new BankClientError('invalid');
+  } else if (!/^http:\/\/127\.0\.0\.1:\d{1,5}\/api\/(?:mode|bank\/[0-9a-f-]{36}\/observation)$/.test(url)) {
     throw new BankClientError('invalid');
   }
   try {
     signal.throwIfAborted();
-    const response = await fetch(url, { method: 'GET', credentials: 'omit', redirect: 'error', signal });
-    if (response.status !== 200) {
+    const response = await fetch(url, {
+      credentials: 'omit', redirect: 'error', signal,
+      ...upload ? {
+        method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': upload.key },
+        body: upload.source,
+      } : { method: 'GET' },
+    });
+    if (response.status !== 200 && !(upload && response.status === 201)) {
       await response.body?.cancel();
       throw new BankClientError(response.status >= 500 ? 'unavailable' : 'rejected', response.status);
     }

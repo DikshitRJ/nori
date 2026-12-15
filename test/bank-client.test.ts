@@ -62,3 +62,24 @@ test('cancelled and missing reads cannot leak a path, packet or caller cancellat
     code: 'rejected', status: 422, message: 'Local bank request rejected.',
   });
 });
+
+test('prepare validates locally and live mode cannot be enabled by a port choice', async t => {
+  const { calls, port, client } = await fixture(t);
+  assert.throws(() => client.prepare('{}'));
+  assert.throws(() => client.prepare(source, 'bad-key'));
+  const live = createBankClient({ live: true, port }).prepare(source);
+  assert.deepEqual(calls, []);
+  await assert.rejects(live.send(), /Unexpected Nori mode/);
+  assert.deepEqual(calls, ['GET /api/mode']);
+});
+
+test('the same keyed packet reuses its handle while a deliberate new upload stays separate', async t => {
+  const { client } = await fixture(t);
+  const intent = client.prepare(source);
+  const first = await intent.send();
+  assert.equal(first.digest, intent.digest);
+  const restored = client.prepare(source, intent.key);
+  assert.equal((await restored.send()).handle, first.handle);
+  assert.notEqual((await client.prepare(source).send()).handle, first.handle);
+  await assert.rejects(client.prepare(source + ' ', intent.key).send(), { code: 'rejected', status: 409 });
+});

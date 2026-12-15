@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { readLocal } from './client-http.ts';
 export { BankClientError } from './client-http.ts';
@@ -36,13 +37,30 @@ export function createBankClient({ live = false, port = live ? 4281 : 4280, time
   }
   const origin = 'http://127.0.0.1:' + port;
 
+  function limit(signal?: AbortSignal) {
+    const deadline = AbortSignal.timeout(timeoutMs);
+    return signal ? AbortSignal.any([deadline, signal]) : deadline;
+  }
+
   async function resume(handle: string, source: string, { signal }: RequestOptions = {}) {
     caseId(handle);
-    const deadline = AbortSignal.timeout(timeoutMs);
-    const response = await readLocal(origin + '/api/bank/' + handle + '/observation',
-      signal ? AbortSignal.any([deadline, signal]) : deadline);
+    const response = await readLocal(origin + '/api/bank/' + handle + '/observation', limit(signal));
     return evidence(source, live, handle, response);
   }
 
-  return { resume };
+  function prepare(source: string, key: string = randomUUID()) {
+    parsePacket(source);
+    if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{16,96}$/.test(key)) throw new Error('Invalid retry key.');
+    async function send({ signal }: RequestOptions = {}) {
+      const deadline = limit(signal);
+      const mode = await readLocal(origin + '/api/mode', deadline);
+      if (mode?.live !== live) throw new Error('Unexpected Nori mode. No case submitted.');
+      const result = await readLocal(origin + '/api/bank', deadline, { source, key });
+      caseId(result?.handle);
+      return evidence(source, live, result.handle, result);
+    }
+    return Object.freeze({ key, digest: sha(source), send });
+  }
+
+  return { resume, prepare };
 }
