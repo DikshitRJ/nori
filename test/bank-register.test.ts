@@ -58,3 +58,22 @@ test('empty registers report zero workload and zero exact paise', t => {
   assert.equal(r.filed.ledgerPaise, '0');
   assert.equal(r.unfiled.ledgerPaise, '0');
 });
+
+test('repeat diagnostics distinguish file bytes, idempotent retries and independent decisions', t => {
+  const { path, store, submit } = register(t);
+  const a = submit('ordinary', 'submit');
+  store.submit(a, store.view(a).preview!.proposalId);
+  submit('ordinary', 'submit');
+  submit('ordinary', 'deny');
+  submit('decoy');
+  submit('decoy');
+  // Same declared case and facts, different serialization.
+  store.load(sample('ordinary') + '\n');
+  const report = registerReport(path, start);
+  assert.deepEqual(report.exactPacketBytes, { distinctInputs: 3, repeatedGroups: 2,
+    additionalSubmissions: 3, groupsWithMultipleFilings: 1, groupsWithFilingsAndDenials: 1 });
+  assert.equal(report.filed.cases, 2);
+  assert.equal(report.filed.ledgerPaise, '32000000');
+  assert.match(report.scope, /overlap/);
+  assert.ok(!JSON.stringify(report).includes(store.view(a).digest));
+});

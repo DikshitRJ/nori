@@ -30,11 +30,38 @@ function reconcile(parts: Totals[], cases: number, credits: bigint) {
   if (count !== cases || paise !== credits) throw new Error('Totals do not reconcile.');
 }
 
+// This indexes byte-identical packet digests only. Neither the supplied case
+// ID, sender ID, recipient ID nor display name is a cross-case identity.
+function digestCounter() {
+  const groups = new Map<string, { submissions: number; filings: number; denied: boolean }>();
+  return {
+    count(digest: string, filed: boolean, denied: boolean) {
+      const totals = groups.get(digest) ?? { submissions: 0, filings: 0, denied: false };
+      totals.submissions++;
+      if (filed) totals.filings++;
+      totals.denied ||= denied;
+      groups.set(digest, totals);
+    },
+    summary() {
+      const counts = { distinctInputs: groups.size, repeatedGroups: 0, additionalSubmissions: 0,
+        groupsWithMultipleFilings: 0, groupsWithFilingsAndDenials: 0 };
+      for (const { submissions, filings, denied } of groups.values()) {
+        if (submissions > 1) counts.repeatedGroups++;
+        counts.additionalSubmissions += submissions - 1;
+        if (filings > 1) counts.groupsWithMultipleFilings++;
+        if (filings && denied) counts.groupsWithFilingsAndDenials++;
+      }
+      return counts;
+    },
+  };
+}
+
 export function registerReport(path: string, asOf = Date.now()) {
   const byStatus = {
     loaded: subtotal(), pending: subtotal(), expired: subtotal(), denied: subtotal(),
     documented: subtotal(), unresolved: subtotal(),
   };
+  const inputs = digestCounter();
   const filed = subtotal();
   const unfiled = subtotal();
   let countedPaise = 0n;
@@ -43,6 +70,7 @@ export function registerReport(path: string, asOf = Date.now()) {
     const { preview, receipt, report } = snapshot;
     const status = !preview ? 'loaded' : receipt.status === 'pending' && Date.parse(preview.expiresAt) <= asOf
       ? 'expired' : receipt.status;
+    inputs.count(snapshot.digest, receipt.applied, receipt.status === 'denied');
     add(byStatus[status], report);
     add(receipt.applied ? filed : unfiled, report);
     for (const t of report.transfers) countedPaise += BigInt(t.paise);
@@ -52,7 +80,8 @@ export function registerReport(path: string, asOf = Date.now()) {
   return {
     asOf: new Date(asOf).toISOString(), currency: 'INR', unit: 'paise',
     scope: 'Workload across submitted packets. Amounts can overlap and cannot establish distinct funds.',
-    cases: counts.cases, filed: format(filed), unfiled: format(unfiled),
+    cases: counts.cases, exactPacketBytes: inputs.summary(),
+    filed: format(filed), unfiled: format(unfiled),
     byStatus: Object.fromEntries(Object.entries(byStatus).map(([name, t]) => [name, format(t)])),
   };
 }
