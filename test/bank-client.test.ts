@@ -83,3 +83,14 @@ test('the same keyed packet reuses its handle while a deliberate new upload stay
   assert.notEqual((await client.prepare(source).send()).handle, first.handle);
   await assert.rejects(client.prepare(source + ' ', intent.key).send(), { code: 'rejected', status: 409 });
 });
+
+test('one intent prevents double clicks and switches to observations after acknowledgement', async t => {
+  const { client, calls } = await fixture(t);
+  const intent = client.prepare(source);
+  const started = intent.send();
+  await assert.rejects(intent.send(), /already in progress/);
+  const result = await started;
+  const retry = await intent.send();
+  assert.deepEqual(result, retry);
+  assert.deepEqual(calls, ['GET /api/mode', 'POST /api/bank', 'GET /api/bank/' + result.handle + '/observation']);
+});
