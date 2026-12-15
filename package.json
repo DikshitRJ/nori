@@ -1,17 +1,18 @@
 {
   "name": "nori",
   "version": "0.1.0",
-  "description": "Reconcile synthetic registration claims against direct bank credits.",
+  "description": "Synthetic fee reconciliation and LoanLens evidence review in TrueForge",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "test": "node --test",
+    "test": "node --test && python3 -I -B -m unittest discover -s loanlens/backend/tests",
     "start": "node src/server.js",
-    "score": "node eval/score.js",
+    "score": "node eval/score.js && node eval/dossiers.js",
     "setup:forge": "npm install --prefix .live/runtime --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @truefoundry/trueforge@0.189.0",
-    "live": "node src/live.js"
+    "live": "node src/live.js",
+    "setup:desk": "npm ci --prefix loanlens/frontend --ignore-scripts --no-audit --no-fund && npm --prefix loanlens/frontend run build"
   }
 }
