@@ -1,4 +1,5 @@
 import { byteLimit, preflight } from './contract.ts';
+import { compareRevisions } from './delta.ts';
 import { intakeQueue } from './intake.js';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -122,6 +123,22 @@ export function bankRoutes({ live, bankPath, launchBank, progress, bankNow = Dat
       const { handle, replayed } = await intake(source, req.headers['idempotency-key']);
       if (replayed) res.setHeader('idempotency-replayed', 'true');
       return json(res, replayed ? 200 : 201, view(handle));
+    }
+    // Both handles are required. No lookup by case ID or sender name.
+    if (path === '/api/bank/compare' && req.method === 'POST') {
+      const pair = await readControl(req);
+      if (!pair || Object.keys(pair).length !== 2 || !['original', 'revised'].every(k =>
+        typeof pair[k] === 'string' && /^[a-f0-9-]{36}$/.test(pair[k])) || pair.original === pair.revised) {
+        throw new HttpError(400, 'Select two different case handles.');
+      }
+      const original = store.view(pair.original);
+      const revised = store.view(pair.revised);
+      if (['caseId', 'recipientId', 'recipientPersonId', 'from', 'to'].some(k =>
+        original.packet[k] !== revised.packet[k])) {
+        throw new HttpError(409, 'Comparison requires the same alert, recipient and coverage dates.');
+      }
+      const result = compareRevisions(original.packet, revised.packet);
+      return json(res, 200, { inputDigest: { before: original.digest, after: revised.digest }, ...result });
     }
     const simulation = path.match(/^\/api\/bank\/([a-f0-9-]{36})\/sensitivity$/)?.[1];
     if (simulation && req.method === 'GET') {

@@ -344,3 +344,24 @@ test('preflight evaluates the exact draft without creating a case, launch or pre
   assert.ok(failed.error.line > 0);
   assert.equal(launchBank.mock.callCount(), 0);
 });
+
+test('paired revisions require both original handles and the same recipient and period', async t => {
+  const { request, load, view, sample } = await fixture(t);
+  const a = await load('ordinary');
+  const b = await load('decoy');
+  const compare = (id, status = 200) => request('/api/bank/compare', { original: a.handle, revised: id }, status);
+  const result = await compare(b.handle);
+  assert.deepEqual(result.inputDigest, { before: a.digest, after: b.digest });
+  assert.equal(result.change.ledgerPaise, 0);
+  assert.equal(result.change.familyPaise, -4000000);
+  assert.ok(!JSON.stringify(result).includes(a.handle));
+  assert.ok(!JSON.stringify(result).includes(a.packet.alertReason));
+  await compare(a.handle, 400);
+  await compare(a.packet.caseId, 400);
+  for (const patch of [{ caseId: 'OTHER' }, { recipientPersonId: 'P8' }, { to: '2026-12-20' }]) {
+    const other = await request('/api/bank', { ...await sample('ordinary'), ...patch }, 201);
+    await compare(other.handle, 409);
+  }
+  assert.deepEqual(await view(a.handle), a);
+  assert.deepEqual(await view(b.handle), b);
+});
