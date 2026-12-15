@@ -27,20 +27,32 @@ function checkFile(path: string): Preflight {
   }
 }
 
+async function checkStdin(): Promise<Preflight> {
+  const chunks: Buffer[] = [];
+  let length = 0;
+  for await (const chunk of process.stdin) {
+    length += chunk.length;
+    if (length > byteLimit) return failure('file_limit');
+    chunks.push(chunk);
+  }
+  return preflightBytes(Buffer.concat(chunks, length));
+}
+
 if (import.meta.main) {
   const files = process.argv.slice(2);
   const strict = files[0] === '--strict';
   if (strict) files.shift();
   const literal = files[0] === '--';
   if (literal) files.shift();
-  if (!files.length || (!literal && files.some(path => path.startsWith('-')))) {
-    console.error('Usage: node eval/bank-lint.ts [--strict] [--] packet.json [more.json ...]');
+  const pipe = !literal && files.length === 1 && files[0] === '-';
+  if (!files.length || (!pipe && !literal && files.some(path => path.startsWith('-')))) {
+    console.error('Usage: node eval/bank-lint.ts [--strict] [--] packet.json [more.json ...] or use - for stdin.');
     process.exitCode = 2;
   } else {
     for (const [index, path] of files.entries()) {
       let result: Preflight;
       try {
-        result = checkFile(path);
+        result = pipe ? await checkStdin() : checkFile(path);
       } catch {
         result = failure('unavailable');
       }

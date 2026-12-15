@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -44,4 +44,16 @@ test('strict integration gates can reject warnings without reclassifying the und
   assert.equal(run('--strict', ordinary).status, 0);
   assert.equal(run('--strict').status, 2);
   assert.equal(run('--unknown', ordinary).status, 2);
+});
+
+test('stdin keeps raw field spelling and uses one packet per invocation', () => {
+  const pipe = (input: string | Buffer) => spawnSync(process.execPath, ['eval/bank-lint.ts', '-'], {
+    input, encoding: 'utf8',
+  });
+  const source = readFileSync(ordinary, 'utf8');
+  assert.equal(pipe(source).stdout, run(ordinary).stdout);
+  assert.equal(JSON.parse(pipe(source.replace('4000000', '4e6')).stdout).error.code, 'invalid_paise');
+  assert.equal(JSON.parse(pipe(Buffer.alloc(131073, 32)).stdout).error.code, 'file_limit');
+  assert.equal(JSON.parse(pipe(Buffer.from([0xc3])).stdout).error.code, 'invalid_utf8');
+  assert.equal(run('-', ordinary).status, 2);
 });
