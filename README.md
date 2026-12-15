@@ -25,6 +25,17 @@ npm run live
 
 Use a trusted local machine with ports 4281 and 18891 free. Ollama listens on 11434. No API key or environment file is required. Keep the terminal open and wait for the native approval configuration to finish before opening [Inbound transfer review](http://127.0.0.1:4281/). Stop with Ctrl+C. Keep the local service and its data private.
 
+### Use TrueFoundry Gateway instead of Ollama
+
+Copy the exact Gateway base URL and model ID from TrueFoundry Playground's code snippet. Get a Gateway token that can call that model. Run these commands in your local terminal:
+
+```sh
+npm run setup:gateway
+npm run live:gateway
+```
+
+The setup command hides input while you enter the token and writes the config to the ignored, owner-readable `.env.gateway`. Keep it local. TrueForge reads the credential when the app registers its provider, and its dedicated session database is temporary. The Gateway receives model requests for the selected synthetic cases. The existing desk, MCP tools and native approval use the same flow. Rehearse the selected model before using it for a frozen release and record it in the one-page brief.
+
 For a rehearsal without Ollama or TrueForge, run `npm start` and open [port 4280](http://127.0.0.1:4280/). **Approve mock filing** and **Deny** simulate the decision locally. Only a live session demonstrates TrueForge approval.
 
 ## Review two cases
