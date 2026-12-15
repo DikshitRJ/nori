@@ -72,11 +72,20 @@ export function createBankStore(path = ':memory:', now = Date.now) {
       LEFT JOIN filings f USING(handle) WHERE handle = ?`).get(handle);
     if (!row) throw new ToolError('Unknown bank case.');
     if (sha(String(row.source)) !== row.digest) throw new ToolError('Case digest mismatch.');
+    // Rebuild from the validated original rather than trusting stored totals
+    // or recommendations when the reviewer next opens an unfiled case.
+    let packet: Packet;
+    try {
+      packet = parsePacket(String(row.source));
+    } catch {
+      throw new ToolError('Stored packet is invalid.');
+    }
+    const report = review(packet);
+    if (JSON.stringify(report) !== row.report) throw new ToolError('Report does not match the input evidence.');
     const receipt: Receipt = row.receipt ? JSON.parse(String(row.receipt))
       : { applied: false, status: row.denied ? 'denied' : 'pending' };
     const snapshot: Snapshot = {
-      handle, digest: String(row.digest), packet: JSON.parse(String(row.source)),
-      report: JSON.parse(String(row.report)), preview: row.preview ? JSON.parse(String(row.preview)) : null,
+      handle, digest: String(row.digest), packet, report, preview: row.preview ? JSON.parse(String(row.preview)) : null,
       receipt,
     };
     const p = snapshot.preview;
