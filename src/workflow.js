@@ -1,6 +1,6 @@
 import { HttpError } from './http.js';
 
-export const task = 'Reconcile this batch. Cite every claim and bank row, show verified and unassigned totals, explain exceptions and request approval to update the mock register for verified registrations only.';
+export const task = 'Reconcile this batch in paise. Run the tools through preview_register. For a non-null proposal, invoke apply_register once to trigger TrueForge approval. Check read_receipt. Then cite every claim and bank row, both totals and exceptions.';
 
 export function describeCase(registry, caseId, mode) {
   const read = name => registry.call(name, { caseId });

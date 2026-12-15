@@ -2,7 +2,7 @@
 
 Create two new files using synthetic data. Start with [ordinary.json](../examples/ordinary.json) and change a date, payment amount or reference on both sides for a normal case. For a hard case, change just one side, insert a competing claim, add a second credit or remove evidence. Use a fresh case ID for each file. Keep the same instruction, with only the case ID changing.
 
-> Reconcile this batch. Cite every claim and bank row, show verified and unassigned totals, explain exceptions and request approval to update the mock register for verified registrations only.
+> Reconcile this batch in paise. Run the tools through preview_register. For a non-null proposal, invoke apply_register once to trigger TrueForge approval. Check read_receipt. Then cite every claim and bank row, both totals and exceptions.
 
 ## File contract
 
