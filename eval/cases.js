@@ -46,3 +46,29 @@ cases.push(
   { name: 'Duplicate identifier', batch: edit(b => b.claims[1].id = 'C1'), invalid: true },
   example('Withheld approval', ordinary, matches, 80000, 0, [], 'deny'),
 );
+
+cases.push(
+  example('Multiple holds', contested, [
+    ['C1', 'contested', ['S2']], ['C2', 'conflict', ['S3'], 5000], ['C3', 'contested', ['S2']],
+  ], 0, 80000, ['S2', 'S3']),
+  example('Date mismatch only', edit(b => {
+    b.to = '2026-12-16';
+    b.claims[1].date = b.to;
+  }), [first, ['C2', 'conflict', ['S3'], 0]], 50000, 30000, ['S3']),
+  example('Empty extract', edit(b => b.bank = []),
+    [['C1', 'not_found', []], ['C2', 'not_found', []]], 0, 0, []),
+  example('Short claim', edit(b => b.claims[0].paise = 49999),
+    [['C1', 'conflict', ['S2'], -1], second], 30000, 50000, ['S2']),
+  example('Reference leading zeros', edit(b => b.claims[0].ref = b.bank[0].ref = '000000000001'),
+    matches, 80000, 0, []),
+  example('Competing claim out of range', edit(b => {
+    b.claims.push({ ...b.claims[0], id: 'C3', registration: 'R3', date: '2026-12-14' });
+  }), [...matches, ['C3', 'outside_coverage', []]], 80000, 0, []),
+  example('Reversal without credit', edit(b => b.bank[0].kind = 'REVERSAL'),
+    [['C1', 'reversed', ['S2']], second], 30000, 0, []),
+  { name: 'Conflicting registration', batch: edit(b => b.claims[1].registration = 'R1'), invalid: true },
+  { name: 'Bank beyond coverage', batch: edit(b => b.bank[1].date = '2026-12-16'), invalid: true },
+  { name: 'Malformed amount', batch: edit(b => b.claims[1].paise = 0.5), invalid: true },
+  example('Expired proposal', ordinary, matches, 80000, 0, [], 'expire'),
+  example('Replay approved request', ordinary, matches, 80000, 0, [], 'retry'),
+);
