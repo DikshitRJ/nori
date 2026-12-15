@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 
 // File marker 'NORI'. Never claim a populated, unrecognized SQLite file.
 const applicationId = 0x4e4f5249;
-const version = 1;
+const version = 2;
 const tables = [
   `CREATE TABLE packets (
     handle TEXT PRIMARY KEY, digest TEXT NOT NULL, source TEXT NOT NULL, report TEXT NOT NULL
@@ -17,6 +17,15 @@ const tables = [
   ) STRICT`,
 ];
 
+const events = `CREATE TABLE bank_events (
+  handle TEXT NOT NULL REFERENCES packets,
+  sequence INTEGER NOT NULL CHECK(sequence BETWEEN 1 AND 3),
+  event TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('loaded','previewed','denied','filed')),
+  at TEXT NOT NULL, previousHash TEXT, hash TEXT NOT NULL,
+  PRIMARY KEY (handle, sequence)
+) STRICT`;
+
 function checkSchema(db: DatabaseSync, expected: string[]) {
   const entries = db.prepare("SELECT sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'").all();
   // Published layouts have fixed declarations. Reject unknown indexes, views
@@ -30,18 +39,23 @@ function checkSchema(db: DatabaseSync, expected: string[]) {
 }
 
 // Called in a single immediate transaction, including initial schema creation.
-export function initialize(db: DatabaseSync) {
+export function initialize(db: DatabaseSync, importCase: (handle: string) => void) {
   const marker = db.prepare('PRAGMA application_id').get()?.application_id;
   const current = db.prepare('PRAGMA user_version').get()?.user_version;
   if (marker === applicationId && current === version) {
-    checkSchema(db, tables);
+    checkSchema(db, [...tables, events]);
     return;
   }
-  if (marker !== 0 || current !== 0) throw new Error('Unknown bank register version.');
-  if (!db.prepare('SELECT name FROM sqlite_schema LIMIT 1').get()) {
+  const initial = marker === 0 && current === 0;
+  if (!initial && !(marker === applicationId && current === 1)) throw new Error('Unknown bank register version.');
+  if (initial && !db.prepare('SELECT name FROM sqlite_schema LIMIT 1').get()) {
     for (const sql of tables) db.exec(sql);
   }
   checkSchema(db, tables);
+  db.exec(events);
+  // Record one import event at migration time. Legacy stores did not keep
+  // original timestamps, so none are inferred.
+  for (const { handle } of db.prepare('SELECT handle FROM packets').iterate()) importCase(String(handle));
   db.exec('PRAGMA application_id = ' + applicationId);
   db.exec('PRAGMA user_version = ' + version);
 }

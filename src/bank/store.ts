@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { ToolError } from '../tools.js';
 import { parsePacket } from './parse.ts';
+import { append, verifyHistory } from './db-history.ts';
 import { initialize } from './db-schema.ts';
 import { review } from './engine.ts';
 import type { Packet, Report, Action } from './types.ts';
@@ -90,14 +91,16 @@ export function createBankStore(path = ':memory:', now = Date.now) {
   const db = new DatabaseSync(path);
   try {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000; PRAGMA synchronous = FULL;');
-    atomic(() => initialize(db));
+    atomic(() => initialize(db, handle => {
+      append(db, snapshot(handle), clock(now), undefined, true);
+    }));
   } catch (error) {
     db.close();
     throw error;
   }
 
-  function atomic<T>(fn: () => T): T {
-    db.exec('BEGIN IMMEDIATE');
+  function atomic<T>(fn: () => T, readOnly = false): T {
+    db.exec(readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE');
     try {
       const result = fn();
       db.exec('COMMIT');
@@ -115,11 +118,12 @@ export function createBankStore(path = ':memory:', now = Date.now) {
     return atomic(() => {
       expectOne(db.prepare('INSERT INTO packets VALUES (?, ?, ?, ?)')
         .run(handle, sha(source), source, JSON.stringify(report)));
+      append(db, snapshot(handle), clock(now));
       return handle;
     });
   }
 
-  function view(handle: string): Snapshot {
+  function snapshot(handle: string): Snapshot {
     const row = db.prepare(`SELECT p.*, q.preview, q.denied, f.proposal, f.receipt, f.report AS filed
       FROM packets p LEFT JOIN proposals q USING(handle)
       LEFT JOIN filings f USING(handle) WHERE handle = ?`).get(handle);
@@ -157,34 +161,43 @@ export function createBankStore(path = ':memory:', now = Date.now) {
     return snapshot;
   }
 
+  // Take one consistent SQLite snapshot across both the register and its
+  // history. Writers already hold the immediate transaction.
+  function read(handle: string) {
+    const current = snapshot(handle);
+    return { current, entries: verifyHistory(db, current) };
+  }
+
   function preview(handle: string, actionId: string): Preview {
     return atomic(() => {
-      const s = view(handle);
+      const { current: s, entries } = read(handle);
       const action = s.report.actions.find(a => a.id === actionId);
       if (!action) throw new ToolError('Select a follow-up returned by inspect_evidence.');
       if (s.preview) {
         if (s.preview.action.id !== actionId) throw new ToolError('A different follow-up is already bound.');
         return s.preview;
       }
-      const proposal = proposalFor(s, action, randomUUID(), new Date(clock(now) + previewLifetimeMs).toISOString());
+      const at = clock(now);
+      const proposal = proposalFor(s, action, randomUUID(), new Date(at + previewLifetimeMs).toISOString());
       expectOne(db.prepare('INSERT INTO proposals (handle, preview) VALUES (?, ?)').run(handle, JSON.stringify(proposal)));
+      append(db, { ...s, preview: proposal }, at, entries.at(-1));
       return proposal;
     });
   }
 
   function decide(handle: string, proposalId: string, approve: boolean): Receipt {
     return atomic(() => {
-      const s = view(handle);
+      const { current: s, entries } = read(handle);
       const p = s.preview;
       if (!p || p.proposalId !== proposalId) throw new ToolError('Proposal does not belong to this case.');
       if (s.receipt.status !== 'pending') {
         if (approve !== s.receipt.applied) throw new ToolError('Decision is final.');
         return s.receipt;
       }
+      const at = clock(now);
       if (!approve) {
         expectOne(db.prepare('UPDATE proposals SET denied = 1 WHERE handle = ? AND denied = 0').run(handle));
       } else {
-        const at = clock(now);
         const deadline = Date.parse(p.expiresAt);
         if (at < deadline - previewLifetimeMs) throw new ToolError('Register clock precedes the preview.');
         if (at >= deadline) throw new ToolError('Preview expired. No report filed.');
@@ -192,12 +205,16 @@ export function createBankStore(path = ':memory:', now = Date.now) {
         expectOne(db.prepare('INSERT INTO filings VALUES (?, ?, ?, ?)').run(
           handle, proposalId, content(s, p.action, p.status), JSON.stringify(receipt)));
       }
-      return view(handle).receipt;
+      const saved = snapshot(handle);
+      append(db, saved, at, entries.at(-1));
+      return saved.receipt;
     });
   }
 
   return {
-    load, view, preview,
+    load, preview,
+    view: (handle: string) => atomic(() => read(handle).current, true),
+    history: (handle: string) => atomic(() => read(handle).entries, true),
     submit: (handle: string, proposalId: string) => decide(handle, proposalId, true),
     deny: (handle: string, proposalId: string) => decide(handle, proposalId, false),
     close: () => db.close(),

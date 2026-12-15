@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -47,4 +47,43 @@ test('a current register with a missing table or orphaned filing fails closed', 
     db.close();
     assert.throws(() => createBankStore(path), /bank register/);
   }
+});
+
+test('upgrade an unversioned register without fabricating history or changing receipts', t => {
+  const path = filename(t);
+  const source = readFileSync(new URL('../examples/bank/ordinary.json', import.meta.url), 'utf8');
+  const before = createBankStore(path);
+  const pending = before.load(source);
+  const approved = before.load(source);
+  const denied = before.load(source);
+  const p = before.preview(pending, 'review');
+  const a = before.preview(approved, 'review');
+  const receipt = before.submit(approved, a.proposalId);
+  const d = before.preview(denied, 'review');
+  before.deny(denied, d.proposalId);
+  before.close();
+
+  // The original version had these three application tables and no file markers.
+  const db = new DatabaseSync(path);
+  db.exec('DROP TABLE bank_events; PRAGMA application_id = 0; PRAGMA user_version = 0');
+  db.close();
+  const now = Date.now();
+  const after = createBankStore(path, () => now);
+  try {
+    for (const handle of [approved, pending, denied]) {
+      const events = after.history(handle);
+      assert.equal(events.length, 1);
+      assert.equal(events[0].event, 'imported');
+      assert.equal(events[0].at, new Date(now).toISOString());
+    }
+    assert.deepEqual(after.submit(approved, a.proposalId), receipt);
+    assert.throws(() => after.submit(denied, d.proposalId), /final/);
+    assert.equal(after.submit(pending, p.proposalId).applied, true);
+    assert.deepEqual(after.history(pending).map(e => e.event), ['imported', 'filed']);
+  } finally {
+    after.close();
+  }
+  const reopened = createBankStore(path);
+  assert.equal(reopened.history(approved).length, 1);
+  reopened.close();
 });
