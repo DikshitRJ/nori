@@ -1,7 +1,7 @@
 // Independent holdout checks. Expected values are frozen hand keys under
 // eval/holdout/keys. The parser and reviewer are only ever the subjects.
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync } from 'node:fs'
 import test from 'node:test'
@@ -13,7 +13,8 @@ import { createApp } from '../src/server.js'
 import { grade, keys, read, rejects, type Answer, type Key } from '../eval/holdout/grade.ts'
 
 const blind = existsSync(new URL('../eval/holdout/blind/keys/', import.meta.url))
-const all: Key[] = [...keys(), ...(blind ? keys('blind/keys/') : [])]
+// Blind keys keep their frozen bytes (see reserved.sha256). Once revealed they run as regression cases.
+const all: Key[] = [...keys(), ...(blind ? keys('blind/keys/').map(k => ({ ...k, label: 'regression' })) : [])]
 const source = (k: Key) => read(k.label === 'holdout' ? k.packet : 'blind/' + k.packet)
 
 test('the holdout covers the eight planned cases', () => {
@@ -95,3 +96,10 @@ for (const key of all.filter(k => !k.valid)) {
     }
   })
 }
+
+test('revealed blind packets and keys match the hashes committed before the blind run', { skip: !blind }, () => {
+  for (const line of read('reserved.sha256').trim().split('\n')) {
+    const [hash, path] = line.split(/\s+/)
+    assert.equal(createHash('sha256').update(read('blind/' + path)).digest('hex'), hash, path)
+  }
+})
