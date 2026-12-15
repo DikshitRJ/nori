@@ -122,3 +122,28 @@ test('row edits cite each version and list changed field names without replaying
   assert.equal(changes.sources[2].after, '/evidence/0');
   assert.ok(!JSON.stringify(changes).includes('hidden-content'));
 });
+
+test('retargeted source IDs do not bind old and new transfers together', () => {
+  const a = sample();
+  const b = sample();
+  b.credits[3].transactionId = 'T5';
+  b.evidence[0] = { rowId: 'O1', type: 'assertion', senderId: 'AC1',
+    claim: 'customer claim', from: b.from, to: b.to };
+  const { sources, movements } = compareRevisions(a, b);
+  assert.deepEqual(sources.map(s => [s.rowId, s.status]), [['C4', 'retargeted'], ['O1', 'retargeted']]);
+  assert.equal(movements[3].after.state, 'missing');
+  assert.equal(movements[4].before.state, 'unlisted');
+  assert.equal(movements[4].after.verdict, 'missing_owner');
+  assert.equal(movements[4].change.ledgerPaise, 4000000);
+});
+
+test('moving an assertion from an account to an identically labelled transaction changes its target', () => {
+  const a = sample();
+  const b = sample();
+  const claim = { type: 'assertion' as const, rowId: 'A1', claim: 'ignored', from: b.from, to: b.to };
+  a.evidence.push({ ...claim, senderId: 'AC1' });
+  b.evidence.push({ ...claim, transactionId: 'AC1' });
+  const { sources, change } = compareRevisions(a, b);
+  assert.equal(sources[0].status, 'retargeted');
+  assert.equal(change.familyPaise, 0);
+});
