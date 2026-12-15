@@ -15,8 +15,10 @@ const files = new Map([
   ]),
 ]);
 
-export function createApp({ register = createRegister(), token, agentUrl = null } = {}) {
-  const mode = { live: Boolean(token), agentUrl };
+export function createApp({ register = createRegister(), token, launch = null } = {}) {
+  const mode = { live: Boolean(token) };
+  const sessions = new Map();
+  const view = id => describeCase(register, id, { ...mode, ...sessions.get(id) });
   return createServer(async (req, res) => {
     try {
       guard(req, res);
@@ -28,7 +30,7 @@ export function createApp({ register = createRegister(), token, agentUrl = null 
       if (req.method === 'GET') {
         if (path === '/api/mode') return json(res, 200, mode);
         const id = path.match(/^\/api\/cases\/([a-f0-9-]{36})$/)?.[1];
-        if (id) return json(res, 200, describeCase(register, id, mode));
+        if (id) return json(res, 200, view(id));
         if (files.has(path)) {
           const [file, mime] = files.get(path);
           const bytes = await readFile(new URL('../' + file, import.meta.url));
@@ -38,7 +40,21 @@ export function createApp({ register = createRegister(), token, agentUrl = null 
       }
       if (req.method === 'POST' && path === '/api/cases') {
         const id = register.load(await readJson(req));
-        return json(res, 201, describeCase(register, id, mode));
+        const result = view(id);
+        if (mode.live) {
+          let session;
+          try {
+            session = await launch(result.instruction);
+          } catch {
+            throw new HttpError(503, 'Unable to open TrueForge. Check the local runtime.');
+          }
+          for (const [key, value] of sessions) {
+            if (Date.now() >= value.linkExpiry) sessions.delete(key);
+          }
+          sessions.set(id, { ...session, linkExpiry: Date.now() + 3_600_000 });
+          Object.assign(result, session);
+        }
+        return json(res, 201, result);
       }
       if (req.method === 'POST' && path === '/api/decision') {
         return json(res, 200, rehearse(register, await readJson(req), mode));

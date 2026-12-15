@@ -3,7 +3,6 @@ import { toolDefinitions } from './tools.js';
 
 export const forge = 'http://127.0.0.1:18891';
 export const desk = 'http://127.0.0.1:4281';
-export const agentUrl = forge + '/?try_agent_name=' + agent.name;
 
 // Configuration responses can carry connector credentials. Never print their bodies.
 async function request(path, data) {
@@ -39,4 +38,22 @@ export async function configure(token, send = request) {
     || !servers[0].require_approval_for_tools?.includes('apply_register')) {
     throw new Error('Native write approval could not be verified.');
   }
+}
+
+// Called once on explicit live submission. Readback requests never create turns.
+export async function launchSession(instruction, send = request) {
+  const session = await send('sessions', { agent: { name: agent.name } });
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(session?.id ?? '')) {
+    throw new Error('No TrueForge session ID.');
+  }
+  const url = forge + '/sessions/' + session.id;
+  try {
+    await send('sessions/' + session.id + '/turns', {
+      input: [{ type: 'user.message', content: instruction }], stream: false,
+    });
+  } catch {
+    // A lost ACK does not prove the turn failed. Never replay automatically.
+    return { agentUrl: url, uncertain: true };
+  }
+  return { agentUrl: url, uncertain: false };
 }
