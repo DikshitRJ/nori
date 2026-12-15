@@ -240,3 +240,25 @@ test('ambiguous approval envelopes cannot silently select a decision', async t =
     '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"inspect_case","name":"read_receipt"}}',
     400, session.secret);
 });
+
+test('expired live connectors lose access while durable case readback survives', async t => {
+  let now = 0;
+  let key;
+  const { request, load, view } = await fixture(t, {
+    token: randomUUID(), bankNow: () => now,
+    async launchBank(_instruction, secret) {
+      key = secret;
+      return { agentUrl: 'http://127.0.0.1:18891/sessions/test' };
+    },
+  });
+  const s = await load('ordinary');
+  const list = { id: 1, jsonrpc: '2.0', method: 'tools/list' };
+  now = 3599999;
+  await request('/bank-mcp', list, 200, key);
+  now++;
+  await request('/bank-mcp', list, 401, key);
+  const saved = await view(s.handle);
+  assert.equal(saved.agentUrl, null);
+  assert.deepEqual(saved.report, s.report);
+  assert.deepEqual(saved.receipt, s.receipt);
+});

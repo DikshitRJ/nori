@@ -24,10 +24,19 @@ export function registerPath(live) {
   return live ? '.live/bank.sqlite' : '.live/rehearsal.sqlite';
 }
 
-export function bankRoutes({ live, bankPath, launchBank, progress }) {
+export function bankRoutes({ live, bankPath, launchBank, progress, bankNow = Date.now }) {
   const store = createBankStore(bankPath);
   const connectors = new Map();
   const sessions = new Map();
+  function expireConnections() {
+    const now = bankNow();
+    for (const [key, connection] of connectors) {
+      if (now >= connection.expires) {
+        connectors.delete(key);
+        sessions.delete(connection.handle);
+      }
+    }
+  }
   function view(handle) {
     const { snapshot, entries: history } = store.inspect(handle);
     const exportDigest = snapshot.receipt.applied ? sha(JSON.stringify(filing(snapshot, live))) : null;
@@ -44,6 +53,7 @@ export function bankRoutes({ live, bankPath, launchBank, progress }) {
     return { ...view(handle), progress: info };
   }
   async function route(req, res, path) {
+    expireConnections();
     if (path === '/bank-mcp') {
       if (!live) throw new HttpError(404, 'Connectors require live mode.');
       const scope = connectors.get(sha(req.headers.authorization ?? ''));
@@ -59,6 +69,7 @@ export function bankRoutes({ live, bankPath, launchBank, progress }) {
         }
       }
       if (body?.method === 'tools/call' && body.params?.name === 'read_receipt') await refresh(scope.handle);
+      if (bankNow() >= scope.expires) throw new HttpError(401, 'Bank connector expired.');
       return handleMcp(req, res, scope.connector, body, bankTools);
     }
     if (path === '/api/bank' && req.method === 'POST') {
@@ -74,9 +85,10 @@ export function bankRoutes({ live, bankPath, launchBank, progress }) {
         const secret = randomBytes(32).toString('hex');
         const key = sha('Bearer ' + secret);
         const serverName = 'bank-' + randomBytes(6).toString('hex');
-        connectors.set(key, { handle, connector: bankConnector(store, handle) });
+        connectors.set(key, { handle, connector: bankConnector(store, handle), expires: bankNow() + 3600000 });
         try {
           const { agentUrl, uncertain } = await launchBank(instruction, secret, serverName);
+          if (!connectors.has(key)) throw new Error('Session expired during launch.');
           sessions.set(handle, { agentUrl, uncertain, serverName });
         } catch {
           connectors.delete(key);

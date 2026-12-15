@@ -30,13 +30,13 @@ const files = new Map([
   ]),
 ]);
 
-export function createApp({ register = createRegister(), token, launch = null, progress = null, launchLoan = null, launchBank, bankPath } = {}) {
+export function createApp({ register = createRegister(), token, launch = null, progress = null, launchLoan = null, launchBank, bankPath, bankNow } = {}) {
   const mode = { live: Boolean(token) };
   const sessions = new Map();
   const loans = createLoanDesk();
   const loanView = id => ({ ...mode, ...loans.view(id) });
   const view = id => describeCase(register, id, { ...mode, ...sessions.get(id) });
-  const bank = bankRoutes({ ...mode, bankPath, launchBank, progress });
+  const bank = bankRoutes({ ...mode, bankPath, launchBank, progress, bankNow });
   const server = createServer(async (req, res) => {
     try {
       guard(req, res);
