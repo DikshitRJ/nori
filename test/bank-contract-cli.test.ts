@@ -36,3 +36,12 @@ test('a partial case is valid data and absent inputs are a usage error', () => {
   assert.ok(result.rows[1].warnings.some((w: {code: string}) => w.code === 'conflicting_duplicate'));
   assert.equal(run().status, 2);
 });
+
+test('strict integration gates can reject warnings without reclassifying the underlying packet', () => {
+  const report = run('--strict', '--', ordinary, decoy, conflict);
+  assert.equal(report.status, 1);
+  assert.deepEqual(report.rows, run(ordinary, decoy, conflict).rows);
+  assert.equal(run('--strict', ordinary).status, 0);
+  assert.equal(run('--strict').status, 2);
+  assert.equal(run('--unknown', ordinary).status, 2);
+});

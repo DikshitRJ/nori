@@ -29,8 +29,12 @@ function checkFile(path: string): Preflight {
 
 if (import.meta.main) {
   const files = process.argv.slice(2);
-  if (!files.length || files.some(path => path.startsWith('-'))) {
-    console.error('Usage: node eval/bank-lint.ts packet.json [more.json ...]');
+  const strict = files[0] === '--strict';
+  if (strict) files.shift();
+  const literal = files[0] === '--';
+  if (literal) files.shift();
+  if (!files.length || (!literal && files.some(path => path.startsWith('-')))) {
+    console.error('Usage: node eval/bank-lint.ts [--strict] [--] packet.json [more.json ...]');
     process.exitCode = 2;
   } else {
     for (const [index, path] of files.entries()) {
@@ -41,7 +45,7 @@ if (import.meta.main) {
         result = failure('unavailable');
       }
       console.log(JSON.stringify({ input: index + 1, ...result }));
-      if (!result.valid) process.exitCode = 1;
+      if (!result.valid || (strict && result.warnings.length)) process.exitCode = 1;
     }
   }
 }
