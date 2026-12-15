@@ -13,6 +13,7 @@
     "score": "node eval/bank-score.ts && node eval/score.js && node eval/dossiers.js",
     "setup:forge": "npm install --prefix .live/runtime --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @truefoundry/trueforge@0.189.0",
     "live": "node src/live.js",
-    "setup:desk": "npm ci --prefix loanlens/frontend --ignore-scripts --no-audit --no-fund && npm --prefix loanlens/frontend run build"
+    "setup:desk": "npm ci --prefix loanlens/frontend --ignore-scripts --no-audit --no-fund && npm --prefix loanlens/frontend run build",
+    "build:ontology": "cargo build --locked --release --manifest-path rust/bank-ontology/Cargo.toml --target wasm32-unknown-unknown --target-dir .live/ontology-build && mkdir -p .live/bank-ontology && cp .live/ontology-build/wasm32-unknown-unknown/release/nori_bank_ontology.wasm .live/bank-ontology/"
   }
 }

@@ -8,6 +8,8 @@ Nori helps a bank analyst review an existing alert about incoming transfers. It 
 
 ## Run the live demo
 
+[Finale runbook, brief and slides](docs/finale/runbook.md)
+
 Use Node.js 24.19 or later in the 24.x line, npm, Python 3.11+ on PATH as `python3` and a running [Ollama](https://ollama.com/) service. The tested setup used Ollama 0.34.2 on Apple silicon. Allow space and memory for the 9B local model. Installation requires internet access.
 
 ```sh
@@ -75,6 +77,8 @@ The [register](src/bank/store.ts) stores the packet and preview separately from 
 The live bank register uses a local SQLite file under `.live/`. Treat that directory as private even after stopping the service. The demo trusts the local TrueForge host to enforce the approval decision. Keep it on loopback.
 
 ## Check the results
+
+[Embedded Rust evidence backend and component roadmap](docs/bank-ontology.md)
 
 `npm run score` runs [29 bank cases](eval/bank-cases.ts), [25 CreditMatch cases](eval/cases.js) and [15 LoanLens cases](eval/dossiers.js). The [bank scorer](eval/bank-score.ts) checks 24 valid cases and five expected intake failures. It compares evidence links, follow-up actions and sources, exact paise, unsupported attributions, unexpected writes and receipt consistency on retry. It uses disposable in-memory SQLite registers.
 

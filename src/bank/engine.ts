@@ -1,3 +1,4 @@
+import { rustEvidence, type TraceEvidence } from './rust-ontology.ts';
 import type { Action, Credit, Evidence, Issue, Packet, Report, Transfer } from './types.ts';
 
 function covers(period: { from: string; to: string }, date: string) {
@@ -9,16 +10,20 @@ const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 
 // A verified person and a documented relationship are independent, dated links.
 // Display names and customer explanations cannot create either link.
-function trace(packet: Packet, credits: Credit[]): Transfer {
+function trace(packet: Packet, credits: Credit[], resolveEvidence?: TraceEvidence): Transfer {
   const { transactionId, senderId, date, paise } = credits[0];
-  const active = packet.evidence.filter(e => covers(e, date));
-  const assertions = active.filter(e => e.type === 'assertion' &&
+  const assertions = packet.evidence.filter(e => e.type === 'assertion' && covers(e, date) &&
     (e.transactionId === transactionId || e.senderId === senderId));
+  const transfer = {
+    transactionId, senderId, date, paise, flagged: packet.flaggedIds.includes(transactionId),
+    creditIds: ids(credits), assertionIds: ids(assertions),
+  };
+  if (resolveEvidence) return { ...transfer, ...resolveEvidence(senderId, date) };
+  const active = packet.evidence.filter(e => covers(e, date));
   const owners = active.filter((e): e is Extract<Evidence, { type: 'ownership' }> =>
     e.type === 'ownership' && e.senderId === senderId);
   const base = {
-    transactionId, senderId, date, paise, flagged: packet.flaggedIds.includes(transactionId),
-    creditIds: ids(credits), ownerIds: ids(owners), relationshipIds: [], assertionIds: ids(assertions),
+    ...transfer, ownerIds: ids(owners), relationshipIds: [],
   };
   if (!owners.length) return { ...base, verdict: 'missing_owner' };
   const personId = owners[0].personId;
@@ -62,6 +67,7 @@ function recommendations(packet: Packet, moves: Transfer[], exclusions: Issue[],
 
 /** Review a packet validated at intake. Every credit row is counted, grouped or explicitly excluded. */
 export function review(packet: Packet): Report {
+  const resolveEvidence = process.env.NORI_BANK_ONTOLOGY === 'rust' ? rustEvidence(packet) : undefined;
   const groups = new Map<string, Credit[]>();
   const exclusions: Issue[] = [];
   const present = new Set(packet.credits.map(row => row.transactionId));
@@ -85,7 +91,7 @@ export function review(packet: Packet): Report {
     if (group.some(c => c.senderId !== first.senderId || c.date !== first.date || c.paise !== first.paise)) {
       exclusions.push({ transactionId, reason: 'conflicting_duplicate', creditIds: ids(group) });
     } else {
-      transfers.push(trace(packet, group));
+      transfers.push(trace(packet, group, resolveEvidence));
     }
   }
   transfers.sort((a, b) => compare(a.date, b.date) || compare(a.transactionId, b.transactionId));
