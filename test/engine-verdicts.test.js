@@ -36,3 +36,23 @@ test('invalid evidence never produces partial success', () => {
   batch.claims[1].paise = -1;
   assert.throws(() => reconcile(batch), /paise/);
 });
+
+test('every reversal is cited even with no matching or in-range claim', () => {
+  const batch = structuredClone(ordinary);
+  batch.claims[1].date = '2026-12-16';
+  batch.bank.push(
+    { ...batch.bank[1], id: 'U2', kind: 'REVERSAL' },
+    { ...batch.bank[0], id: 'U10', kind: 'REVERSAL', ref: '000000000009' },
+    { ...batch.bank[0], id: 'Linked', kind: 'REVERSAL' },
+  );
+  const report = reconcile(batch);
+  assert.deepEqual(report.unmatchedReversalIds, ['U10', 'U2']);
+  assert.deepEqual(report.rows[0].bankIds, ['Linked', 'S2']);
+  assert.deepEqual(report.rows[1].bankIds, []);
+  assert.deepEqual(report.unassignedIds, ['S2', 'S3']);
+  assert.equal(report.unassignedPaise, 80000);
+  assert.equal(report.verifiedPaise, 0);
+  const accounted = [...report.rows.flatMap(row => row.bankIds), ...report.unassignedIds, ...report.unmatchedReversalIds];
+  assert.deepEqual(new Set(accounted), new Set(batch.bank.map(row => row.id)));
+  assert.deepEqual(reconcile({ ...batch, bank: batch.bank.toReversed() }), report);
+});

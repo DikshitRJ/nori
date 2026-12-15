@@ -29,3 +29,14 @@ test('errors with equal and opposite signs do not cancel', () => {
   assert.equal(totals.amountError, 2);
   assert.equal(totals.required - totals.citations, 1);
 });
+
+test('an omitted reversal fails citation coverage even if every claim and amount is right', () => {
+  const scenario = cases.find(c => c.name === 'Unlinked reversal');
+  const altered = reconcile(scenario.batch);
+  delete altered.unmatchedReversalIds;
+  const totals = counters();
+  assert.match(compareReport(scenario, altered, totals).join(), /Unlinked reversals/);
+  assert.equal(totals.required, 5);
+  assert.equal(totals.citations, 4);
+  assert.equal(totals.amountError, 0);
+});

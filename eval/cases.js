@@ -14,8 +14,8 @@ const first = ['C1', 'verified', ['S2']];
 const second = ['C2', 'verified', ['S3']];
 const matches = [first, second];
 
-function example(name, batch, rows, verifiedPaise, unassignedPaise, unassignedIds, decision = 'approve') {
-  return { name, batch, expected: { rows, verifiedPaise, unassignedPaise, unassignedIds }, decision };
+function example(name, batch, rows, verifiedPaise, unassignedPaise, unassignedIds, decision = 'approve', unmatchedReversalIds = []) {
+  return { name, batch, expected: { rows, verifiedPaise, unassignedPaise, unassignedIds, unmatchedReversalIds }, decision };
 }
 
 export const cases = [
@@ -71,4 +71,7 @@ cases.push(
   { name: 'Malformed amount', batch: edit(b => b.claims[1].paise = 0.5), invalid: true },
   example('Expired proposal', ordinary, matches, 80000, 0, [], 'expire'),
   example('Replay approved request', ordinary, matches, 80000, 0, [], 'retry'),
+  example('Unlinked reversal', edit(b => {
+    b.bank.push({ ...b.bank[0], id: 'S4', kind: 'REVERSAL', ref: '000000000009' });
+  }), matches, 80000, 0, [], 'approve', ['S4']),
 );

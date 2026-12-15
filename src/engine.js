@@ -146,11 +146,18 @@ export function reconcile(batch) {
     const { id, registration, paise } = claim;
     return { id, registration, paise, bankIds: matches.map(row => row.id), ...decision };
   });
+  // A reversal can be present even if no covered claim mentions its reference.
+  // Keep it visible for review without folding it into either gross credit sum.
+  const linked = new Set(rows.flatMap(row => row.bankIds));
+  const unmatchedReversalIds = bank
+    .filter(row => row.kind === 'REVERSAL' && !linked.has(row.id))
+    .map(row => row.id);
   const unassigned = bank.filter(row => row.kind === 'CREDIT' && !used.has(row.id));
   return {
     verifiedPaise: bank.reduce((sum, row) => sum + (used.has(row.id) ? row.paise : 0), 0),
     unassignedPaise: unassigned.reduce((sum, row) => sum + row.paise, 0),
     rows,
     unassignedIds: unassigned.map(row => row.id),
+    unmatchedReversalIds,
   };
 }

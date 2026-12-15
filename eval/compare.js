@@ -12,12 +12,13 @@ export function compareReport({ batch, expected }, report, totals) {
   function cite(actual, wanted, label) {
     exact(actual, wanted, label);
     totals.required += wanted.length;
-    totals.citations += wanted.filter(id => actual.includes(id)).length;
+    totals.citations += wanted.filter(id => Array.isArray(actual) && actual.includes(id)).length;
   }
   for (const key of ['verifiedPaise', 'unassignedPaise']) {
     exact(report[key], expected[key], key);
     totals.amountError += Math.abs(report[key] - expected[key]);
   }
+  cite(report.unmatchedReversalIds, expected.unmatchedReversalIds, 'Unlinked reversals');
   cite(report.unassignedIds, expected.unassignedIds, 'Unassigned sources');
   cite(report.rows.map(row => row.id), expected.rows.map(row => row[0]), 'Claim IDs');
   const wantedVerified = new Set(expected.rows.filter(row => row[1] === 'verified').map(row => row[0]));
