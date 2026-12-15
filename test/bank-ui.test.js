@@ -94,3 +94,16 @@ test('export is offered only on confirmed mock filings and includes the report d
   assert.match(applied,/href="\/api\/bank\/case\/filing.json" download/)
   assert.match(applied,/report-hash/)
 })
+
+test('desk keeps register history separate per snapshot and labels imported timestamps', () => {
+  const history = [
+    {event:'imported',at:'2026-12-01T14:00:00Z',sequence:1,hash:'h1',previousHash:null},
+    {event:'denied',at:'2026-12-01T14:05:00Z',sequence:2,hash:'h2',previousHash:'h1'}
+  ]
+  const show = history => controls({data:{receipt:{applied:false,status:'denied'},history}}).value
+  assert.doesNotMatch(show(undefined),/Register history/)
+  const markup = show(history)
+  assert.match(markup,/Earlier snapshot imported[\s\S]+Filing denied/)
+  assert.match(markup,/Previous <code>h1<\/code>/)
+  assert.doesNotMatch(markup,/data-act="approve"/)
+})

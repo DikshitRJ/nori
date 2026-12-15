@@ -313,6 +313,23 @@ function extras({packet,report}) {
   </section>`
 }
 
+function timeline(entries) {
+  if (!entries?.length) return ''
+  const labels = {loaded:'Packet loaded',previewed:'Report previewed',denied:'Filing denied',
+    filed:'Report filed',imported:'Earlier snapshot imported'}
+  return html`<details class="events"><summary>Register history · ${entries.length}</summary>
+    <p>Local events in UTC. An import records migration time. Earlier actions may predate this history.</p>
+    <ol>${entries.map(e=>html`<li>
+      <b>${labels[e.event] || e.event}</b>
+      <time datetime="${e.at}">${e.at}</time>
+      <details><summary>Event ${e.sequence} digests</summary>
+        <small>SHA-256 <code>${e.hash}</code></small>
+        <small>Previous <code>${e.previousHash ?? 'First recorded event'}</code></small>
+      </details>
+    </li>`)}</ol>
+  </details>`
+}
+
 export function controls(c) {
   const {live,agentUrl,preview,receipt,progress:p,uncertain,handle,digest,instruction} = c.data
   const denied = receipt.status === 'denied' || c.denied || p?.decision === 'deny'
@@ -346,6 +363,7 @@ export function controls(c) {
       ${p.verification?html`<p>${p.verification}</p>`:''}
       ${p.hasSummary===false?html`<p class="warn">Final summary unavailable. Check the tool trace.</p>`:''}
       ${p.textMatches===false?html`<p class="warn">Model summary differs from the report. Use the source rows above.</p>`:''}` : ''}
+    ${timeline(c.data.history)}
     <details><summary>Snapshot and fixed instruction</summary>
       <small>Local snapshot · ${handle}</small>
       <small>SHA-256 · ${digest}</small>

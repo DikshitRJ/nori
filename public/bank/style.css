@@ -153,3 +153,10 @@ textarea { padding:16px; min-height:48vh; width:100%; border:1px solid #95b0a4; 
   .compact-totals td,.compact-totals th { padding:6px 1px; border-bottom:1px solid #ffffff33 }
   .compact-totals caption { position:absolute; clip-path:inset(100%) }
 }
+
+.events ol { margin:15px 0 0 6px; padding:0; list-style:none; border-left:2px solid var(--rule) }
+.events li { position:relative; padding:0 0 12px 18px }
+.events li::before { position:absolute; left:-7px; top:.35em; content:''; width:8px; height:8px; border-radius:50%; background:var(--mint); border:2px solid var(--leaf) }
+.events time { display:block; color:var(--muted); font-size:.8rem }
+.events li summary { font-size:.8rem }
+.events code { display:block; line-height:1.5; margin:3px 0 8px }
