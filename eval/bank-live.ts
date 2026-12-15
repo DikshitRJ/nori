@@ -43,10 +43,32 @@ export async function observe(item: Item, request: typeof fetch = fetch) {
       if (audit.mode !== 'trueforge' || audit.reportDigest !== state.receipt.reportDigest ||
           JSON.parse(data).receipt.receiptId !== state.receipt.receiptId) throw new Error('Filing mismatch.');
     }
-    return grade;
+    const p = state.progress;
+    const metric = (n?: number) => typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null;
+    return { ...grade, timing: {
+      processingSeconds: metric(p?.processingSeconds), reviewSeconds: metric(p?.reviewSeconds),
+      timeToApprovalSeconds: metric(p?.timeToApprovalSeconds),
+      inputTokens: metric(p?.inputTokens), outputTokens: metric(p?.outputTokens),
+      modelCalls: metric(p?.modelCalls), toolCalls: metric(p?.toolCalls),
+    } };
   } catch {
-    return { name, decision, pass: false, issues: ['unavailable observation or unverified filing'] };
+    return { name, decision, pass: false, timing: null, issues: ['unavailable observation or unverified filing'] };
   }
+}
+
+export function summarize(scores: Awaited<ReturnType<typeof observe>>[]) {
+  const groups = Map.groupBy(scores, s => s.name + ' ' + s.decision);
+  const repeats = [...groups.entries()].map(([sample, runs]) => ({
+    sample, runs: runs.length, passes: runs.filter(r => r.pass).length,
+    allThree: runs.length === 3 ? runs.every(r => r.pass) : null,
+  }));
+  const processing = scores.flatMap(row => row.timing?.processingSeconds == null ? [] : [row.timing.processingSeconds]);
+  return {
+    attempts: scores.length, passed: scores.filter(r => r.pass).length, repeats,
+    measured: processing.length, worstProcessingSeconds: processing.length ? Math.max(...processing) : null,
+    underThreeMinutes: processing.length && processing.length === scores.length
+      ? scores.every(s => s.pass) && Math.max(...processing) <= 180 : null,
+  };
 }
 
 if (import.meta.main) {
@@ -56,11 +78,14 @@ if (import.meta.main) {
       input += chunk;
       if (input.length > 4096) throw new Error('Excess input.');
     }
+    const observations = [];
     for (const item of parseRuns(input)) {
       const score = await observe(item);
+      observations.push(score);
       console.log(JSON.stringify(score));
       if (!score.pass) process.exitCode = 1;
     }
+    console.log(JSON.stringify(summarize(observations)));
   } catch {
     console.error('Supply up to 30 lines on stdin. Each needs a sample name, allow or deny, and a distinct case handle.');
     process.exitCode = 2;

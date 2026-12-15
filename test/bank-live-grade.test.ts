@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { parseRuns, observe } from '../eval/bank-live.ts';
+import { parseRuns, observe, summarize } from '../eval/bank-live.ts';
 import { test } from 'node:test';
 import { instruction } from '../src/bank/tools.ts';
 import { createBankStore } from '../src/bank/store.ts';
@@ -67,4 +67,20 @@ test('the read-only observer rejects duplicate handles, unsafe paths and unlabel
   const lost = await observe(item, async () => Response.error());
   assert.equal(lost.pass, false);
   assert.ok(!JSON.stringify(lost).includes(run.handle));
+});
+
+test('repeated live results retain every failed run and treat missing timings as unknown', async () => {
+  const run = observation('decoy', 'deny');
+  run.progress!.processingSeconds = 22;
+  const item = parseRuns('decoy deny ' + run.handle)[0];
+  const success = await observe(item, async () => Response.json(run));
+  const failure = await observe(item, async () => Response.error());
+  assert.equal(summarize([success]).repeats[0].allThree, null);
+  const three = summarize([success, success, success]);
+  assert.equal(three.repeats[0].allThree, true);
+  assert.equal(three.underThreeMinutes, true);
+  const failed = summarize([success, failure, success]);
+  assert.equal(failed.repeats[0].allThree, false);
+  assert.equal(failed.measured, 2);
+  assert.equal(failed.underThreeMinutes, null);
 });
