@@ -128,6 +128,7 @@ export function createBankStore(path = ':memory:', now = Date.now) {
       FROM packets p LEFT JOIN proposals q USING(handle)
       LEFT JOIN filings f USING(handle) WHERE handle = ?`).get(handle);
     if (!row) throw new ToolError('Unknown bank case.');
+    checkedId(handle);
     if (sha(String(row.source)) !== row.digest) throw new ToolError('Case digest mismatch.');
     // Rebuild from the validated original rather than trusting stored totals
     // or recommendations when the reviewer next opens an unfiled case.
@@ -148,11 +149,15 @@ export function createBankStore(path = ':memory:', now = Date.now) {
     };
     if (row.preview !== null) snapshot.preview = checkedPreview(snapshot, row.preview);
     const p = snapshot.preview;
+    if (p?.proposalId === handle) throw new ToolError('Ambiguous bank record identifiers.');
     if (row.receipt !== null) {
       if (!p || row.denied !== 0 || row.proposal !== p.proposalId || sha(String(row.filed)) !== p.reportDigest) {
         throw new ToolError('Filing unconfirmed. Check stored report and receipt.');
       }
       const { receiptId, reportId } = readObject(row.receipt);
+      if (new Set([handle, p.proposalId, receiptId, reportId]).size !== 4) {
+        throw new ToolError('Ambiguous bank record identifiers.');
+      }
       snapshot.receipt = receiptFor(p, checkedId(receiptId), checkedId(reportId));
       if (JSON.stringify(snapshot.receipt) !== row.receipt) {
         throw new ToolError('Receipt differs from the proposed filing.');

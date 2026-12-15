@@ -87,3 +87,29 @@ test('upgrade an unversioned register without fabricating history or changing re
   assert.equal(reopened.history(approved).length, 1);
   reopened.close();
 });
+
+test('legacy receipt inconsistencies roll back the whole upgrade including prior imports', t => {
+  const path = filename(t);
+  const source = readFileSync(new URL('../examples/bank/ordinary.json', import.meta.url), 'utf8');
+  const store = createBankStore(path);
+  store.load(source);
+  const second = store.load(source);
+  const proposal = store.preview(second, 'review');
+  const receipt = store.submit(second, proposal.proposalId);
+  store.close();
+  const db = new DatabaseSync(path);
+  try {
+    db.exec('DROP TABLE bank_events; PRAGMA application_id = 0; PRAGMA user_version = 0');
+    const write = db.prepare('UPDATE filings SET receipt = ?');
+    write.run(JSON.stringify({ ...receipt, reportId: receipt.receiptId }));
+    assert.throws(() => createBankStore(path), /Ambiguous bank record identifiers/);
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 0);
+    assert.equal(db.prepare("SELECT * FROM sqlite_schema WHERE name = 'bank_events'").get(), undefined);
+    write.run(JSON.stringify(receipt));
+    const restored = createBankStore(path);
+    assert.deepEqual(restored.view(second).receipt, receipt);
+    restored.close();
+  } finally {
+    db.close();
+  }
+});
