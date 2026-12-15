@@ -8,8 +8,8 @@ import { createBankClient } from '../src/bank/client.ts';
 
 const source = readFileSync(new URL('../examples/bank/decoy.json', import.meta.url), 'utf8');
 
-async function fixture(t: TestContext) {
-  const server = createApp();
+async function fixture(t: TestContext, settings = {}) {
+  const server = createApp(settings);
   const calls: string[] = [];
   server.on('request', req => calls.push(req.method + ' ' + req.url));
   server.listen(0, '127.0.0.1');
@@ -93,4 +93,28 @@ test('one intent prevents double clicks and switches to observations after ackno
   const retry = await intent.send();
   assert.deepEqual(result, retry);
   assert.deepEqual(calls, ['GET /api/mode', 'POST /api/bank', 'GET /api/bank/' + result.handle + '/observation']);
+});
+
+test('a cancellation after intake is recoverable without starting a second live turn', async t => {
+  const launch = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const launchBank = t.mock.fn(async () => {
+    launch.resolve();
+    await finish.promise;
+    return { agentUrl: 'http://127.0.0.1:18891/sessions/demo', uncertain: true };
+  });
+  const { port, calls } = await fixture(t, { token: randomUUID(), launchBank });
+  const intent = createBankClient({ port, live: true }).prepare(source);
+  const control = new AbortController();
+  const task = intent.send({ signal: control.signal });
+  const expected = assert.rejects(task, { code: 'cancelled' });
+  await launch.promise;
+  control.abort();
+  await expected;
+  assert.equal(calls.filter(s => s === 'POST /api/bank').length, 1);
+  finish.resolve();
+  const recovered = await intent.send();
+  assert.equal(recovered.digest, intent.digest);
+  assert.equal(launchBank.mock.callCount(), 1);
+  assert.equal(calls.filter(s => s === 'POST /api/bank').length, 2);
 });

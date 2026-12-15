@@ -40,3 +40,11 @@ test('reject malformed UTF-8 and oversized bodies before trusting JSON evidence'
   await assert.rejects(readLocal(url, AbortSignal.timeout(5000)), { code: 'invalid' });
   await assert.rejects(readLocal(large, AbortSignal.timeout(5000)), { code: 'invalid' });
 });
+
+test('a stalled JSON body remains subject to the original request deadline', async t => {
+  const url = await endpoint(t, (_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.write('{"pending":');
+  });
+  await assert.rejects(readLocal(url, AbortSignal.timeout(100)), { code: 'timeout' });
+});
