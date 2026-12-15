@@ -63,3 +63,16 @@ test('only state, decision, wall time and usage leave the session event feed', a
     status: 'done', decision: 'deny', verification: null, hasSummary: true, seconds: 20, inputTokens: 300, outputTokens: 40,
   });
 });
+
+test('bank progress never combines turns or reads an unrelated session origin', async () => {
+  const bank = { handle: 'scoped' };
+  const created = { turn_id: 'T1', event: { type: 'turn.created' } };
+  const other = { turn_id: 'T2', event: { type: 'turn.update' } };
+  const url = forge + '/sessions/demo';
+  for (const feed of [[created, other], [created, created], [null], {}]) {
+    await assert.rejects(sessionProgress(url, bank, async () => feed), /single bank|event feed/);
+  }
+  for (const target of [url + '?options=true', desk + '/sessions/demo', url + '#partial']) {
+    await assert.rejects(sessionProgress(target, bank, async () => assert.fail('unexpected read')), /origin/);
+  }
+});
