@@ -163,3 +163,19 @@ test('same-value ownership proof replacement changes citations without changing 
   assert.deepEqual(result.locations.after.at(-1), { rowId: 'O2', pointer: '/evidence/1' });
   assert.deepEqual(result.sources.map(r => r.status), ['removed', 'added']);
 });
+
+test('same-ID edits identify affected bookings even if evidence IDs, verdicts and totals match', () => {
+  const a = sample();
+  const b = sample();
+  b.credits[3].date = '2026-12-14';
+  for (const row of b.evidence) if ('personId' in row) row.personId = 'REPLACED';
+  b.evidence.push({ type: 'ownership', senderId: 'AC2', personId: 'P2', rowId: 'UNUSED',
+    from: b.from, to: b.to });
+  const result = compareRevisions(a, b);
+  assert.equal(result.change.familyPaise, 0);
+  assert.ok(result.movements.every(row => row.changed));
+  assert.deepEqual(result.movements[0].sources, ['O1', 'R1']);
+  assert.deepEqual(result.movements[3].sources, ['C4', 'O1', 'R1']);
+  assert.ok(result.sources.some(row => row.rowId === 'UNUSED'));
+  assert.ok(!JSON.stringify(result).includes('REPLACED'));
+});

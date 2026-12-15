@@ -52,13 +52,22 @@ function contribution(row: { paise: number | null; verdict: string | null }): Mo
   return { ledgerPaise, familyPaise, unattributedPaise: ledgerPaise - familyPaise };
 }
 
-function movement(a: ReturnType<typeof index>, b: ReturnType<typeof index>) {
+type Position = ReturnType<ReturnType<typeof index>['get']>;
+
+function touched(row: Position, edits: Set<string>) {
+  const excluded = row.excluded.flatMap(i => i.creditIds);
+  return [...row.creditIds, ...row.ownerIds, ...row.relationshipIds, ...row.assertionIds, ...excluded]
+    .filter(id => edits.has(id));
+}
+
+function movement(a: ReturnType<typeof index>, b: ReturnType<typeof index>, edits: Set<string>) {
   const ids = [...new Set([...a.ids, ...b.ids])].sort();
   return ids.map(transactionId => {
     const before = a.get(transactionId);
     const after = b.get(transactionId);
-    const changed = !isDeepStrictEqual(before, after);
-    return { transactionId, changed, before, after, change: difference(contribution(before), contribution(after)) };
+    const sources = [...new Set([...touched(before, edits), ...touched(after, edits)])].sort();
+    const changed = sources.length > 0 || !isDeepStrictEqual(before, after);
+    return { transactionId, changed, sources, before, after, change: difference(contribution(before), contribution(after)) };
   });
 }
 
@@ -123,11 +132,12 @@ export function compareRevisions(original: Packet, revised: Packet) {
   const before = review(original);
   const after = review(revised);
   const change = difference(before, after);
-  const movements = movement(index(original, before), index(revised, after));
+  const sources = sourceChanges(original, revised);
+  const movements = movement(index(original, before), index(revised, after), new Set(sources.map(c => c.rowId)));
   return {
     before: balances(before), after: balances(after),
     locations: { before: sourceLocations(original), after: sourceLocations(revised) },
-    sources: sourceChanges(original, revised),
+    sources,
     alertReasonChanged: original.alertReason !== revised.alertReason,
     replay: replay(original, revised, before, after),
     exposureChange: alertExposure(movements, change),
