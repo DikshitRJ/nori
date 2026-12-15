@@ -171,3 +171,57 @@ window.addEventListener('drop', e => {
   root.querySelector('.drop')?.classList.remove('dragging')
   if (cases[current].editing) readFile(e.dataTransfer.files)
 })
+
+const currency = new Intl.NumberFormat('en-IN', {style:'currency', currency:'INR'})
+const money = paise => currency.format(paise / 100)
+const verified = report => report.rows.filter(row => row.status === 'verified')
+function totals({report}) {
+  const matches = verified(report)
+  const allocated = matches.flatMap(row => row.bankIds)
+  const line = (ids, sum) => html`<div class="formula">Σ ${ids.length ? ids.join(' + ') : '∅'} = ${money(sum)}</div>`
+  return html`<section class="summary card" aria-label="Totals in Indian rupees">
+    <div><h3>Verified credits</h3><strong>${money(report.verifiedPaise)}</strong>
+      ${line(allocated, report.verifiedPaise)}</div>
+    <div><h3>Unassigned · gross</h3><strong>${money(report.unassignedPaise)}</strong>
+      ${line(report.unassignedIds, report.unassignedPaise)}</div>
+    <div><h3>Claims on hold</h3><strong>${report.rows.length - matches.length}</strong>
+      <div class="formula">${report.rows.length} claims − ${matches.length} verified</div></div>
+  </section>`
+}
+
+function results(active) {
+  const {batch, view} = active
+  return html`
+    <div class="between">
+      <p class="muted"><b>${active.loadedName}</b> · ${batch.from}${batch.from === batch.to ? '' : ' – ' + batch.to}</p>
+      <div class="actions">
+        <button data-act="edit">Edit input</button>
+        <button data-act="refresh">Refresh register</button>
+      </div>
+    </div>
+    ${totals(view)}
+    <div class="grid">
+      <div class="stack">${claims(active)}${statement(active)}</div>
+      <aside class="stack">${register(active)}${handoff(active)}</aside>
+    </div>`
+}
+
+root.addEventListener('click', e => {
+  const act = e.target.closest('button')?.dataset.act
+  const active = cases[current]
+  if (act === 'submit') run(active, async () => {
+    let batch
+    try { batch = JSON.parse(active.draft) }
+    catch { throw new Error('Invalid JSON. Check quotation marks, commas and brackets in the batch.') }
+    const view = await request('/api/cases', batch)
+    active.batch = batch
+    active.loadedName = active.name || 'Manual input'
+    active.view = view
+    active.editing = false
+    active.denied = false
+    root.focus()
+  }, 'Checking references, dates and totals…')
+  if (act === 'refresh') run(active, async () => {
+    active.view = await request('/api/cases/' + encodeURIComponent(active.view.caseId))
+  }, 'Reading the local register…')
+})
