@@ -1,3 +1,5 @@
+import { benchmark } from '../eval/bank-benchmark.ts';
+import { review } from '../src/bank/engine.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pairedInput, scenarios } from '../eval/bank-benchmark-data.ts';
@@ -65,4 +67,33 @@ test('paired input changes row order and inert labels without mutating the answe
     }
     for (const c of pair.packet.credits) assert.equal(c.displayName, s.seed % 2 ? undefined : 'Shared display');
   }
+});
+
+test('all generated cases and their paired inputs match independently specified outcomes', () => {
+  for (const score of benchmark()) {
+    assert.deepEqual(score.failures, []);
+    assert.equal(score.pairs, 30);
+    assert.equal(score.exactPairs, 30);
+    assert.equal(score.attempts, 60);
+    assert.equal(score.exact, 60);
+    assert.equal(score.grossExact, 60);
+    assert.equal(score.familyExact, 60);
+    assert.equal(score.topActionExact, 60);
+    assert.equal(score.citationHits, score.citationCount);
+    assert.equal(score.extraCitations + score.paiseError + score.unsupported, 0);
+  }
+});
+
+test('a wrong priority in one variant loses its pair even when action sets and money still match', () => {
+  const [dev, challenge] = benchmark(packet => {
+    const report = review(packet);
+    if (packet.flaggedIds[0] === 'MISSING') report.actions.reverse();
+    return report;
+  });
+  assert.equal(dev.exactPairs, 30);
+  assert.equal(challenge.exactPairs, 24);
+  assert.equal(challenge.exact, 54);
+  assert.equal(challenge.topActionExact, 54);
+  assert.equal(challenge.paiseError, 0);
+  assert.ok(challenge.failures.every(f => f.includes('paired / first action')));
 });
