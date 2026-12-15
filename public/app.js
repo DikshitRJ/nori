@@ -142,3 +142,32 @@ root.addEventListener('click', e => {
 
 loadSample(cases[0], 'ordinary')
 loadSample(cases[1], 'contested')
+
+function readFile(files) {
+  const active = cases[current]
+  const file = files[0]
+  const count = files.length
+  run(active, async () => {
+    if (count !== 1 || !/\.json$/i.test(file.name)) throw new Error('Choose one synthetic JSON file.')
+    if (file.size > 1024 * 1024) throw new Error('Choose a JSON file no larger than 1 MB.')
+    active.draft = await file.text()
+    active.name = file.name
+  })
+}
+root.addEventListener('change', e => {
+  if (e.target.id === 'file' && e.target.files.length) readFile(e.target.files)
+})
+window.addEventListener('dragover', e => {
+  if (!e.dataTransfer.types.includes('Files')) return
+  e.preventDefault()
+  root.querySelector('.drop')?.classList.add('dragging')
+})
+window.addEventListener('dragleave', e => {
+  if (!e.relatedTarget) root.querySelector('.drop')?.classList.remove('dragging')
+})
+window.addEventListener('drop', e => {
+  if (!e.dataTransfer.files.length) return
+  e.preventDefault()
+  root.querySelector('.drop')?.classList.remove('dragging')
+  if (cases[current].editing) readFile(e.dataTransfer.files)
+})

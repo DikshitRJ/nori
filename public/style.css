@@ -43,3 +43,11 @@ footer { margin:32px 0; padding-top:16px; border-top:1px solid var(--line) }
 #workspace { outline:none }
 #message:not(:empty) { margin:14px 0; font-weight:600 }
 .error { padding:12px 16px; overflow-wrap:anywhere; color:#852510; background:#fff1e9; border:1px solid #f4c5b2; border-radius:10px }
+.filename { overflow-wrap:anywhere }
+textarea { display:block; resize:vertical; tab-size:2; font:13px/1.6 ui-monospace,Menlo,Consolas,monospace; background:#f8faf8; border:1px solid var(--line); padding:16px; width:100%; height:clamp(294px,51vh,540px); border-radius:10px }
+.drop { background:#f1faf4; color:var(--accent); padding:21px 8px; border:1px dashed #72a48e; flex-direction:column }
+.drop.dragging { background:#d3f9df; border:2px solid var(--accent) }
+.sample-list { display:grid; gap:8px }
+.sample { text-align:left; width:100%; justify-content:space-between; border-color:var(--line); padding:11px 14px }
+.sample small { display:block; color:var(--muted); font-size:.8rem; font-weight:400 }
+h3 + p { margin-top:6px }
