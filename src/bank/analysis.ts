@@ -68,6 +68,29 @@ function rowControls(packet: Packet, report: Report) {
   return { rawRows: packet.credits.length, counted: report.transfers.length, duplicateRows, withheldRows, excludedRows };
 }
 
+const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+
+function senderExposure({ transfers, ledgerPaise }: Report) {
+  const groups = Map.groupBy(transfers, t => t.senderId);
+  const denominator = BigInt(ledgerPaise);
+  // Allocate the 10,000 display basis points by largest remainder. Exact integer
+  // division matters when the maximum ledger scaled by 10,000 exceeds 2^53.
+  const entries = [...groups].map(([senderId, rows]) => {
+    const total = totals(rows);
+    const scaled = BigInt(total.ledgerPaise) * 10_000n;
+    const personIds = unique(rows.flatMap(t => t.personId ? [t.personId] : []));
+    const sender = { senderId, personIds, ...total, shareBps: Number(scaled / denominator) };
+    return { sender, remainder: scaled % denominator };
+  });
+  entries.sort((a, b) => Number(b.remainder - a.remainder) || compare(a.sender.senderId, b.sender.senderId));
+  const allocated = entries.reduce((sum, entry) => sum + entry.sender.shareBps, 0);
+  if (entries.length) {
+    for (let i = 0; i < 10_000 - allocated; i++) entries[i].sender.shareBps++;
+  }
+  return entries.map(entry => entry.sender)
+    .sort((a, b) => b.ledgerPaise - a.ledgerPaise || compare(a.senderId, b.senderId));
+}
+
 // Analytics project the validated case report. They never reclassify a transfer.
 export function analyze(packet: Packet, report: Report) {
   const { transfers } = report;
@@ -78,5 +101,5 @@ export function analyze(packet: Packet, report: Report) {
       throw new Error('Alert totals do not reconcile with the ledger.');
     }
   }
-  return { flagged, unflagged, checks: rowControls(packet, report), flags: flagCoverage(packet, report) };
+  return { flagged, unflagged, senders: senderExposure(report), checks: rowControls(packet, report), flags: flagCoverage(packet, report) };
 }

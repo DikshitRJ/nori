@@ -73,3 +73,23 @@ test('offsetting row reuse and lost flags cannot hide behind correct ledger tota
     assert.throws(() => analyze(sample, report), /Credit row|alert membership/);
   }
 });
+
+test('sender concentration uses the counted ledger and allocates rounding by stable ID', () => {
+  const credits = [c1, { ...c1, rowId: 'C3', transactionId: 'T3', senderId: 'C' }, { ...c2, paise: 101 }];
+  const a = run({ credits });
+  assert.deepEqual(a.senders.map(s => [s.senderId, s.shareBps, s.personIds]), [
+    ['B', 3334, []], ['C', 3333, []], ['S', 3333, ['P']],
+  ]);
+  assert.deepEqual(a.senders, run({ credits: credits.toReversed() }).senders);
+  assert.deepEqual(run({ credits: [] }).senders, []);
+  const held = run({ credits: [c1, c2, { ...c2, rowId: 'C3', paise: 10 }] });
+  assert.deepEqual(held.senders.map(s => [s.senderId, s.shareBps]), [['S', 10000]]);
+});
+
+test('one-paisa differences survive large sender sums and the public result stays JSON-safe', () => {
+  const credits = Array.from({ length: 100 }, (_, i) => ({ ...c1, transactionId: 'T' + i,
+    rowId: 'C' + i, senderId: i === 99 ? 'U' : 'S', paise: i === 99 ? 1 : 10_000_000_000 }));
+  const a = run({ credits });
+  assert.deepEqual(a.senders.map(s => [s.ledgerPaise, s.shareBps]), [[990_000_000_000, 10000], [1, 0]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(a)), a);
+});
