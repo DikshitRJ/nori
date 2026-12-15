@@ -36,7 +36,7 @@ export function handleMcp(req, res, register, body) {
   if (method === 'initialize') {
     return result({
       protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0],
-      serverInfo: { name: 'creditmatch-forge', version: '0.1.0' },
+      serverInfo: { name: 'nori', version: '0.1.0' },
       capabilities: { tools: { listChanged: false } },
       instructions: 'Use synthetic cases only. Require native human approval before apply_register. Read back the receipt.',
     });

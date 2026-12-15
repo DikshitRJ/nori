@@ -1,5 +1,5 @@
 {
-  "name": "creditmatch-forge",
+  "name": "nori",
   "version": "0.1.0",
   "description": "Reconcile synthetic registration claims against direct bank credits.",
   "private": true,
