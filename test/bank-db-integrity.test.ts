@@ -143,3 +143,39 @@ test('a concurrent reader sees one committed case and its corresponding timeline
   assert.deepEqual(committed.entries.slice(0, -1), pending.entries);
   assert.equal(pending.snapshot.receipt.status, 'pending');
 });
+
+test('a missing or modified timeline prevents further decisions on that case', t => {
+  const { handle, db, store } = fixture(t);
+  const { proposalId } = store.preview(handle, 'missing_owner');
+  const unaffected = store.load(example);
+  db.prepare("UPDATE bank_events SET hash = 'changed' WHERE handle = ? AND sequence = 1").run(handle);
+  assert.throws(() => store.inspect(handle), /event chain/);
+  assert.throws(() => store.submit(handle, proposalId), /event chain/);
+  db.prepare('DELETE FROM bank_events WHERE handle = ?').run(handle);
+  assert.throws(() => store.deny(handle, proposalId), /history/);
+  assert.equal(store.view(unaffected).receipt.status, 'pending');
+  assert.equal(db.prepare('SELECT * FROM filings').get(), undefined);
+});
+
+test('a timeline failure rolls back the associated filing and permits a single retry', t => {
+  const { handle, db, store } = fixture(t);
+  const { proposalId } = store.preview(handle, 'missing_owner');
+  db.exec(`CREATE TRIGGER stop_event BEFORE INSERT ON bank_events
+    WHEN NEW.event = 'filed' BEGIN SELECT RAISE(IGNORE); END`);
+  assert.throws(() => store.submit(handle, proposalId), /history/);
+  assert.equal(store.view(handle).receipt.status, 'pending');
+  assert.equal(db.prepare('SELECT * FROM filings').get(), undefined);
+  db.exec('DROP TRIGGER stop_event');
+  const receipt = store.submit(handle, proposalId);
+  assert.equal(receipt.applied, true);
+  assert.equal(store.history(handle).filter(e => e.event === 'filed').length, 1);
+});
+
+test('a missing filed row cannot masquerade as a pending request', t => {
+  const { handle, db, store } = fixture(t);
+  const { proposalId } = store.preview(handle, 'missing_owner');
+  store.submit(handle, proposalId);
+  db.exec('DELETE FROM filings');
+  assert.throws(() => store.view(handle), /event chain/);
+  assert.throws(() => store.submit(handle, proposalId), /event chain/);
+});
