@@ -76,7 +76,7 @@ A dependency-free browser page with two side-by-side case panels. Each panel loa
 | Command | What it checks |
 | --- | --- |
 | `npm run score` | `eval/bank-score.ts` runs 29 labelled bank cases (24 valid, 5 that must be rejected at intake) against hand-written answers in `eval/bank-cases.ts`: totals to the paisa, every transfer verdict, citation sets, follow-ups, unsupported attributions, denial leaving no filing, and the same receipt on retry. It also runs the CreditMatch (25) and LoanLens (15) scorers. |
-| `npm test` | 96 Node tests plus 15 Python tests: parser limits, engine rules, metamorphic checks (reordering, renaming), store integrity, MCP transport, HTTP routes, trace verification and the holdout. |
+| `npm test` | 97 Node tests plus 15 Python tests: parser limits, engine rules, metamorphic checks (reordering, renaming), store integrity, MCP transport, HTTP routes, trace verification and the holdout. |
 | `eval/holdout/` | Eight packets with answers worked out by hand before the code was run on them. Two were run blind and their hashes committed first. All pass. |
 
 None of these commands make model calls. They test the deterministic tools and the register. Live model behaviour is checked only in TrueForge sessions.
