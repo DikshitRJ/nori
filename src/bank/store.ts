@@ -27,6 +27,41 @@ const content = (s: Snapshot, action: Action, status: Preview['status']) => JSON
   fundsOrigin: 'unverified', alertDisposition: 'open',
 });
 
+function readObject(value: unknown): Record<string, unknown> {
+  try {
+    const data = JSON.parse(String(value));
+    if (data && typeof data === 'object' && !Array.isArray(data)) return data;
+  } catch {
+    // The parser's error string can contain input text.
+  }
+  throw new ToolError('Unreadable bank record. No decision confirmed.');
+}
+
+function checkedId(id: unknown): string {
+  if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) {
+    throw new ToolError('Invalid record identifier.');
+  }
+  return id;
+}
+
+function proposalFor(s: Snapshot, action: Action, proposalId: string, expiresAt: string): Preview {
+  const status = action.id === 'review' ? 'documented' : 'unresolved';
+  return { proposalId, digest: s.digest, action, status, reportDigest: sha(content(s, action, status)), expiresAt };
+}
+
+function checkedPreview(s: Snapshot, stored: unknown): Preview {
+  const { proposalId, expiresAt, action } = readObject(stored);
+  if (typeof expiresAt !== 'string' || !Number.isFinite(Date.parse(expiresAt)) ||
+      new Date(expiresAt).toISOString() !== expiresAt) {
+    throw new ToolError('Invalid proposal expiry.');
+  }
+  const choice = s.report.actions.find(a => a.id === (action as Action | null)?.id);
+  if (!choice) throw new ToolError('Unsupported stored action.');
+  const expected = proposalFor(s, choice, checkedId(proposalId), expiresAt);
+  if (JSON.stringify(expected) !== stored) throw new ToolError('Preview no longer matches the packet.');
+  return expected;
+}
+
 // Snapshots and proposals are private staging data. Only the filings table
 // represents a consequential change to the mock register.
 export function createBankStore(path = ':memory:', now = Date.now) {
@@ -85,13 +120,11 @@ export function createBankStore(path = ':memory:', now = Date.now) {
     const receipt: Receipt = row.receipt ? JSON.parse(String(row.receipt))
       : { applied: false, status: row.denied ? 'denied' : 'pending' };
     const snapshot: Snapshot = {
-      handle, digest: String(row.digest), packet, report, preview: row.preview ? JSON.parse(String(row.preview)) : null,
+      handle, digest: String(row.digest), packet, report, preview: null,
       receipt,
     };
+    if (row.preview !== null) snapshot.preview = checkedPreview(snapshot, row.preview);
     const p = snapshot.preview;
-    if (p && (p.digest !== snapshot.digest || p.reportDigest !== sha(content(snapshot, p.action, p.status)))) {
-      throw new ToolError('Preview no longer matches the packet.');
-    }
     if (receipt.applied && (!p || receipt.proposalId !== p.proposalId || receipt.digest !== p.digest ||
         receipt.status !== p.status || receipt.reportDigest !== p.reportDigest || sha(String(row.filed)) !== p.reportDigest)) {
       throw new ToolError('Filing unconfirmed. Check stored report and receipt.');
@@ -108,11 +141,7 @@ export function createBankStore(path = ':memory:', now = Date.now) {
         if (s.preview.action.id !== actionId) throw new ToolError('A different follow-up is already bound.');
         return s.preview;
       }
-      const status = action.id === 'review' ? 'documented' : 'unresolved';
-      const proposal: Preview = {
-        proposalId: randomUUID(), digest: s.digest, action, status,
-        reportDigest: sha(content(s, action, status)), expiresAt: new Date(now() + 600000).toISOString(),
-      };
+      const proposal = proposalFor(s, action, randomUUID(), new Date(now() + 600000).toISOString());
       db.prepare('INSERT INTO proposals (handle, preview) VALUES (?, ?)').run(handle, JSON.stringify(proposal));
       return proposal;
     });

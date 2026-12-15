@@ -39,3 +39,23 @@ test('a changed source must still be valid even if its digest was updated', t =>
   db.prepare('UPDATE packets SET source = ?, digest = ?').run(source, sha(source));
   assert.throws(() => store.view(handle), /Stored packet is invalid/);
 });
+
+test('a damaged expiry or substituted action cannot produce a filing', t => {
+  const { db, handle, store } = fixture(t);
+  const preview = store.preview(handle, 'missing_owner');
+  const write = db.prepare('UPDATE proposals SET preview = ?');
+  for (const invalid of [
+    { ...preview, expiresAt: 'unknown' },
+    { ...preview, proposalId: '' },
+    { ...preview, action: { ...preview.action, id: 'review' } },
+    { ...preview, status: 'documented' },
+    { ...preview, extra: 1 },
+    null,
+  ]) {
+    write.run(JSON.stringify(invalid));
+    assert.throws(() => store.submit(handle, preview.proposalId));
+  }
+  write.run('{malformed-proposal');
+  assert.throws(() => store.view(handle), /Unreadable bank record/);
+  assert.equal(db.prepare('SELECT * FROM filings').get(), undefined);
+});
