@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { indexBatch } from './evidence.js';
+import { randomUUID } from 'node:crypto';
 import { validate, reconcile } from './engine.js';
 import { checkArguments, ToolError } from './tools.js';
 
@@ -20,12 +21,17 @@ export function createRegister({
   function load(batch) {
     const errors = validate(batch);
     if (errors.length) throw new ToolError(errors.join(' '));
+    return loadSource(JSON.stringify(batch));
+  }
+
+  function loadSource(source) {
+    const { batch, evidence } = indexBatch(source);
     const time = now();
     expire(time);
     if (cases.size >= maxCases) throw new ToolError('Case capacity reached. Wait for a case to expire.');
     const caseId = randomUUID();
     cases.set(caseId, {
-      digest: createHash('sha256').update(JSON.stringify(batch)).digest('hex'),
+      evidence, digest: evidence.digest,
       batch: structuredClone(batch), deadline: time + caseTtlMs,
       version: 0, proposal: null, receipt: null,
     });
@@ -112,5 +118,12 @@ export function createRegister({
     throw new ToolError('Tool unavailable.');
   }
 
-  return { load, call };
+  function evidence(caseId) {
+    expire(now());
+    const entry = cases.get(caseId);
+    if (!entry) throw new ToolError('Case missing or expired. Load the batch again.');
+    return structuredClone(entry.evidence);
+  }
+
+  return { load, loadSource, evidence, call };
 }

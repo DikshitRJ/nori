@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { authenticateConnector, guard, HttpError, json, readJson } from './http.js';
+import { authenticateConnector, guard, HttpError, json, readJson, readText } from './http.js';
 import { createRegister } from './register.js';
 import { handleMcp } from './mcp.js';
 import { ToolError } from './tools.js';
@@ -47,7 +47,14 @@ export function createApp({ register = createRegister(), token, launch = null, p
         }
       }
       if (req.method === 'POST' && path === '/api/cases') {
-        const id = register.load(await readJson(req));
+        const text = await readText(req);
+        let id;
+        try {
+          id = register.loadSource(text);
+        } catch (error) {
+          if (error instanceof SyntaxError) throw new HttpError(400, error.message);
+          throw error;
+        }
         const result = view(id);
         if (mode.live) {
           let session;

@@ -8,6 +8,7 @@ export function describeCase(registry, caseId, mode) {
     caseId,
     instruction: task + '\nCase ID: ' + caseId,
     report: read('match_credits'),
+    evidence: registry.evidence(caseId),
     preview: read('preview_register'),
     receipt: read('read_receipt'),
     ...mode,

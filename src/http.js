@@ -9,7 +9,7 @@ export function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-export async function readJson(req) {
+export async function readText(req) {
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
     throw new HttpError(415, 'Send an application/json body.');
   }
@@ -21,9 +21,18 @@ export async function readJson(req) {
     chunks.push(part);
   }
   try {
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
   } catch {
     throw new HttpError(400, 'Invalid JSON. Check commas, quotes and UTF-8 encoding.');
+  }
+}
+
+export async function readJson(req) {
+  const text = await readText(req);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new HttpError(400, 'Invalid JSON.');
   }
 }
 
