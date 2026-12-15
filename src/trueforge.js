@@ -57,3 +57,25 @@ export async function launchSession(instruction, send = request) {
   }
   return { agentUrl: url, uncertain: false };
 }
+
+// The dedicated session starts with one submitted turn. Do not expose model text,
+// tool payloads or approval messages through this compact status endpoint.
+export async function sessionProgress(agentUrl, send = request) {
+  const path = new URL(agentUrl).pathname;
+  if (!/^\/sessions\/[a-zA-Z0-9_-]+$/.test(path)) throw new Error('Invalid session link.');
+  const entries = await send(path.slice(1) + '/events');
+  const events = entries.map(entry => entry.event).toReversed();
+  const start = events.find(e => e.type === 'turn.created');
+  const state = events.findLast(e => e.type === 'turn.created' || e.type === 'turn.update' || e.type === 'turn.done');
+  const metrics = state?.state?.metrics;
+  const approval = events.findLast(e => e.type === 'user.tool_approval');
+  return {
+    status: state?.state?.status ?? 'unknown',
+    decision: approval?.approval?.status ?? null,
+    seconds: start && state?.type === 'turn.done'
+      ? Math.ceil((Date.parse(state.created_at) - Date.parse(start.created_at)) / 1000)
+      : null,
+    inputTokens: metrics?.total_input_tokens ?? null,
+    outputTokens: metrics?.total_output_tokens ?? null,
+  };
+}

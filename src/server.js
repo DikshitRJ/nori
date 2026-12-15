@@ -16,7 +16,7 @@ const files = new Map([
   ]),
 ]);
 
-export function createApp({ register = createRegister(), token, launch = null } = {}) {
+export function createApp({ register = createRegister(), token, launch = null, progress = null } = {}) {
   const mode = { live: Boolean(token) };
   const sessions = new Map();
   const view = id => describeCase(register, id, { ...mode, ...sessions.get(id) });
@@ -31,7 +31,14 @@ export function createApp({ register = createRegister(), token, launch = null } 
       if (req.method === 'GET') {
         if (path === '/api/mode') return json(res, 200, mode);
         const id = path.match(/^\/api\/cases\/([a-f0-9-]{36})$/)?.[1];
-        if (id) return json(res, 200, view(id));
+        if (id) {
+          const result = view(id);
+          if (result.agentUrl && progress) {
+            const info = await progress(result.agentUrl).catch(() => ({ status: 'unavailable' }));
+            return json(res, 200, { ...view(id), progress: info });
+          }
+          return json(res, 200, result);
+        }
         if (files.has(path)) {
           const [file, mime] = files.get(path);
           const bytes = await readFile(new URL('../' + file, import.meta.url));
