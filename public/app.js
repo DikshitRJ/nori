@@ -311,7 +311,8 @@ function statement({batch, view}) {
 function register({view, denied}) {
   const {preview, receipt, live} = view
   const applied = receipt.applied === true
-  const pending = !applied && !denied && preview.proposalId
+  const refused = view.progress?.decision === 'deny'
+  const pending = !applied && !denied && !refused && preview.proposalId
   const changes = applied ? receipt.changes : preview.changes
   const heading = applied ? 'Register updated' : pending ? 'Proposed update' : 'No changes'
   return html`<section class="card pad stack register" aria-live="polite" tabindex="-1">
@@ -331,7 +332,8 @@ function register({view, denied}) {
       <div class="receipt">
         <p><b>Recorded</b> · ${receipt.registrationIds.join(', ')}</p>
         <p class="muted">Receipt <code>${receipt.receiptId}</code></p>
-      </div>` : denied ? html`
+      </div>` : refused ? html`
+      <p>Denied in TrueForge. The mock register contains no applied receipt.</p>` : denied ? html`
       <p>Denied locally. No registrations were updated in this rehearsal.</p>` : !pending ? html`
       <p>${preview.reason} Review the exceptions before trying a new batch.</p>` : html`
       <p class="muted">Only these registrations will be marked paid. Preview valid until
@@ -363,6 +365,17 @@ root.addEventListener('click', e => {
   })
 })
 
+function sessionSummary(info) {
+  if (!info) return ''
+  const {status, seconds, inputTokens, outputTokens} = info
+  return html`<div class="muted">
+    <b>TrueForge · ${status}</b>
+    ${seconds == null ? '' : html` · ${seconds}s including review time`}
+    ${inputTokens == null || outputTokens == null ? '' : html` · ${inputTokens} input + ${outputTokens} output tokens`}
+    · Last refresh from session events
+  </div>`
+}
+
 function handoff({view}) {
   const {live, agentUrl, instruction} = view
   const link = live && typeof agentUrl === 'string' && /^https?:\/\//i.test(agentUrl)
@@ -380,6 +393,7 @@ function handoff({view}) {
         ? 'Turn status unknown. Check the session before doing anything else. Do not resubmit.'
         : 'This case has a dedicated TrueForge session. Review its tool calls and decide there. This page shows the rule-based report.'
       : 'Preview only. This local server is in rehearsal mode. Start the live server and reload the batch to get a connected case ID.'}</p>
+    ${sessionSummary(view.progress)}
     ${live ? html`<details data-panel="handoff"><summary>Show instruction and case ID</summary>${prompt}</details>` : prompt}
     <p role="status" id="copied"></p>
   </section>`
