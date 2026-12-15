@@ -2,25 +2,48 @@
 <meta charset="utf-8">
 <title>Nori — Forge-a-thon finale brief</title>
 <style>
-  @page{size:A4;margin:19mm} body{margin:0;font:14px/1.55 system-ui,sans-serif;color:#152935}
-  h1{font-size:40px;line-height:1;margin:.2em 0}.kicker{color:#176a64;letter-spacing:.13em;text-transform:uppercase;font-weight:700}
-  h2{font-size:17px;margin:1.25em 0 .35em}p{margin:.3em 0}table{border-collapse:collapse;width:100%;margin:.8em 0}
-  th,td{text-align:left;border-bottom:1px solid #d0dbdf;padding:7px 6px} small{color:#435d67}
+  @page{size:A4;margin:13mm 15mm} body{margin:0;font:11.2px/1.42 system-ui,sans-serif;color:#152935}
+  h1{font-size:28px;line-height:1;margin:.1em 0 .05em}.kicker{color:#176a64;letter-spacing:.13em;text-transform:uppercase;font-weight:700;font-size:10px;margin:0}
+  .sub{font-size:13px;margin:0 0 .2em}
+  h2{font-size:12.5px;margin:.8em 0 .2em;color:#176a64}p{margin:.2em 0}ul{margin:.2em 0;padding-left:1.3em}li{margin:.08em 0}
+  table{border-collapse:collapse;width:100%;margin:.35em 0}th,td{text-align:left;border-bottom:1px solid #d0dbdf;padding:2.5px 5px}
+  code{font-size:10.4px} small{color:#435d67} .live{border-left:3px solid #176a64;padding-left:6px}
 </style>
-<p class="kicker">Forge-a-thon finale</p>
+<p class="kicker">Forge-a-thon finale · TrueForge</p>
 <h1>Nori</h1>
-<p>Inbound transfer review for bank analysts</p>
-<h2>The task</h2>
-<p>An analyst investigating an existing alert needs to tell which credits have documented sender context and where evidence conflicts or is missing. Nori takes a synthetic packet containing the alert, ledger and dated records. It checks exact account IDs, calculates totals in paise and cites the source rows.</p>
-<h2>How it works in TrueForge</h2>
-<p>The agent inspects the case through scoped MCP tools, chooses a supported follow-up and previews a report. Native tool approval is required to file the exact preview in a mock register. Nori verifies the receipt after approval; denial leaves the report unfiled. The optional embedded Rust backend follows typed evidence links inside the Node process.</p>
-<table><thead><tr><th>Synthetic example</th><th>Counted</th><th>Family documented</th><th>Other or unresolved</th></tr></thead><tbody>
+<p class="sub">Inbound transfer review for bank analysts, with every number cited and one human-approved write</p>
+
+<h2>User and task</h2>
+<p>A bank analyst investigating an existing alert about incoming transfers needs to know which credits have documented sender context and where evidence conflicts or is missing. Nori takes a synthetic JSON packet (alert, ledger credits, dated ownership and relationship records), counts the in-scope credits once per transaction, traces each sender account to its dated owner and that owner's relationship to the recipient, totals the amounts in integer paise and cites the source rows by JSON pointer. It then files one case report in a local mock register, only after a human approves.</p>
+
+<h2>How it works on TrueForge</h2>
+<p>Each case gets its own TrueForge 0.189.0 session and a case-scoped MCP server with a random bearer credential. The agent calls five MCP tools in order: <code>inspect_case</code>, <code>inspect_evidence</code>, <code>preview_report</code> (it picks an allowed follow-up), <code>submit_case_report</code> and <code>read_receipt</code>. TrueForge's native approval pauses on <code>submit_case_report</code>, the only tool that writes; the server also checks the session events for an <code>allow</code> on that exact proposal ID. After approval Nori reads the receipt back; a denial leaves the report unfiled. Amounts, verdicts and citations come from a deterministic TypeScript reviewer, not the model.</p>
+<table><thead><tr><th>Synthetic example</th><th>Counted</th><th>Documented family</th><th>Without documented family link</th></tr></thead><tbody>
 <tr><td>Ordinary</td><td>₹1,60,000</td><td>₹1,60,000</td><td>₹0</td></tr>
-<tr><td>Same name, different account</td><td>₹1,60,000</td><td>₹1,20,000</td><td>₹40,000</td></tr>
+<tr><td>Same name, different account (AC2)</td><td>₹1,60,000</td><td>₹1,20,000</td><td>₹40,000</td></tr>
 </tbody></table>
-<h2>Evaluation</h2>
-<p>Deterministic benchmark: 29/29 labelled bank cases, 24/24 exact citation sets for valid cases, zero paise error and zero unexpected mock writes. These results do not measure model performance. Native TrueForge behavior is assessed in rehearsal and live judging.</p>
-<h2>Model, reuse and limits</h2>
-<p>The selected model is Claude Haiku 4.5 (tfy-managed/claude-haiku-4-5-20251001) through TrueFoundry Gateway and TrueForge 0.189.0. Local Qwen3.5 9B remains an optional alternative. Nori uses an adapted json-source-map walker and contains separate CreditMatch and MIT-licensed LoanLens workflows. The Rust design draws on NVIDIA Auto Ontology. See repository notices and dependency documentation.</p>
-<p>Nori checks consistency within the supplied packet. A documented relationship does not verify the ultimate source of funds. Nori cannot clear an alert, move money or contact a real bank.</p>
-<p><small>Repository: github.com/rizamohamedt/nori</small></p>
+
+<h2>Test results</h2>
+<ul>
+<li><b>Labelled benchmark</b> (<code>npm run score</code>): 29/29 bank cases (24 valid, 5 rejected at intake); 24/24 exact citation sets (275 links, 0 extra); 0 paise error; 0 unsupported attributions; 0 unexpected writes.</li>
+<li><b>Holdout:</b> 7/7 valid packets match and the invalid packet is rejected. Answer keys were hand-computed by one person and not cross-checked.</li>
+<li><b>Rubric-oracle fuzz:</b> 9,000 random packets checked against an independent answer key written only from the published judge rubric: 0 mismatches. Four deliberately injected engine bugs were each caught (40–1,148 mismatches). About 0.8 ms per case for parse, review and SQLite preview.</li>
+<li><b>Unit tests</b> (<code>npm test</code>): 96 Node + 15 Python tests pass. None of the above makes model calls.</li>
+<li><b>Earlier live Gateway rehearsal:</b> ordinary case approved and filed (11,450 input / 386 output tokens); hard same-name case denied, nothing filed (11,079 / 371 tokens). About $0.013 per case, estimated at Haiku 4.5 list price ($1/M input, $5/M output).</li>
+</ul>
+<!-- LIVE_RESULTS -->
+<p class="live"><b>Live run, 16 Dec 2026:</b> [placeholder: results of this morning's live TrueForge runs to be inserted here]</p>
+
+<h2>Models used</h2>
+<p><b>Claude Haiku 4.5</b> (<code>tfy-managed/claude-haiku-4-5-20251001</code>) through TrueFoundry Gateway is the selected model and the only model in the demo. <b>Qwen3.5 9B</b> (Q4_K_M) via local Ollama is an optional alternative, not used in the demo. No other model is used at runtime; tests and benchmarks make no model calls.</p>
+
+<h2>Reuse and AI tools</h2>
+<p>Open source: an adapted json-source-map walker (MIT); the separate LoanLens workflow (MIT); NVIDIA Auto Ontology as design input for the optional Rust evidence index; TrueForge (MIT) as the runtime. Round 1 Anvil was referenced for local TrueForge setup; see commit history. AI coding assistants (Claude / Claude Code) were used to write and review code and docs. <!-- TEAM: add any other AI tools used --></p>
+
+<h2>Known limitations</h2>
+<ul>
+<li>Checks consistency within one supplied packet; it cannot authenticate the packet. A documented family link does not verify the ultimate source of funds.</li>
+<li>The model's role is narrow (tool order, follow-up choice, summary). Live sessions are held in memory: a restart loses desk-to-session links, so an interrupted case is treated as unconfirmed.</li>
+<li>Only TypeScript + Gateway has been rehearsed live; the optional Rust backend has passed offline tests only. Synthetic data only. Nori cannot clear an alert, move money, contact customers or file regulatory reports.</li>
+</ul>
+<p><small>Repository: github.com/rizamohamedt/nori · Setup in eight commands: README “Run the live demo”</small></p>
