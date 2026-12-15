@@ -38,9 +38,10 @@ const rowsFor = t => [...t.creditIds, ...t.ownerIds, ...t.relationshipIds, ...t.
 const parse = raw => { try { return JSON.parse(raw) } catch { return null } }
 const limit = 128 * 1024
 
-async function request(url, body, text = false) {
+async function request(url, body, text = false, requestKey) {
   const response = await fetch(url, body === undefined ? {} : {
-    method:'POST', headers:{'Content-Type':'application/json'}, body
+    method:'POST', body,
+    headers:{'Content-Type':'application/json', ...requestKey ? {'Idempotency-Key':requestKey} : {}}
   })
   if (!response.ok) {
     const detail = await response.json().catch(() => null)
@@ -53,7 +54,8 @@ function modeLabel(live) {
   $('#mode').textContent = live ? 'TrueForge · Local evidence view' : 'Local rehearsal · No AI'
 }
 
-function setDraft(c, text, name) {
+export function setDraft(c, text, name) {
+  c.requestKey = null
   c.draft = text
   c.name = name
   c.data = null
@@ -88,11 +90,20 @@ function readFile(c, file) {
   })
 }
 
+// An ambiguous submission may already have a native session. Preserve its
+// client key in this tab until acknowledgement or an explicit draft replacement.
+export async function submitDraft(c) {
+  c.requestKey ??= crypto.randomUUID()
+  const data = await request('/api/bank',c.draft,false,c.requestKey)
+  c.requestKey = null
+  return data
+}
+
 function run(c) {
   perform(c,'Reviewing packet…',async () => {
     if (!c.draft.trim() || new TextEncoder().encode(c.draft).length > limit)
       throw new Error('Provide a UTF-8 JSON packet of up to 128 KiB.')
-    c.data = await request('/api/bank',c.draft)
+    c.data = await submitDraft(c)
     c.previous = null
     modeLabel(c.data.live)
   })
@@ -212,7 +223,8 @@ function intake(c) {
       </button>
       <input type="file" accept=".json,application/json" hidden>
       ${c.previous ? action('previous','Return to previous report','text') : ''}
-      ${action('run','Run case '+c.slot+'  →','primary run')}
+      ${c.requestKey ? html`<small class="warn">No acknowledgement. Retry the unchanged draft with the same request key. Replacing the draft starts a separate case.</small>` : ''}
+      ${action('run',c.requestKey?'Retry case '+c.slot:'Run case '+c.slot+'  →','primary run')}
     </div>`
 }
 

@@ -204,3 +204,26 @@ test('unused evidence cites candidate dates and recipient scope without inventin
   assert.match(markup,/R2 · Relationship points to a different recipient/)
   assert.match(markup,/data-source="\/recipientPersonId"/)
 })
+
+import {submitDraft, setDraft} from '../public/bank/app.js'
+
+test('unchanged submission retries retain an opaque key until acceptance or replacement', async t => {
+  const keys = []
+  t.mock.method(globalThis,'fetch',async (path,options)=>{
+    assert.equal(path,'/api/bank')
+    keys.push(options.headers['Idempotency-Key'])
+    if (keys.length !== 2) throw new Error('No acknowledgement')
+    return Response.json({handle:'accepted'})
+  })
+  const panel = {}
+  setDraft(panel,'{}','draft')
+  await assert.rejects(submitDraft(panel),/No acknowledgement/)
+  assert.equal((await submitDraft(panel)).handle,'accepted')
+  assert.equal(keys[0],keys[1])
+  assert.match(keys[0],/^[A-Za-z0-9_-]{16,96}$/)
+  await assert.rejects(submitDraft(panel))
+  assert.notEqual(keys[2],keys[1])
+  setDraft(panel,'{}','replacement')
+  await assert.rejects(submitDraft(panel))
+  assert.notEqual(keys[3],keys[2])
+})
