@@ -2,6 +2,8 @@
 
 Use one synthetic alert per UTF-8 JSON file. Start with [the ordinary packet](../examples/bank/ordinary.json), [the field guide](bank-rubric.md) and the [self-contained schema](bank-packet.schema.json). Preserve account IDs, transaction IDs and source row IDs as case-sensitive strings. An account and the person recorded as its owner have separate identifiers.
 
+A file may start with one UTF-8 byte order mark. Its three bytes count toward the 128 KiB limit and the original digest. Keep the same bytes when retrying an upload or verifying a filing. Removing the mark preserves the amounts but changes the digest. A second mark fails validation.
+
 ## Check a file before opening a session
 
 Run these commands from the repository root on Node 24. The checker needs no running server, model, database or external package.

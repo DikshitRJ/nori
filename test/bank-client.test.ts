@@ -165,3 +165,23 @@ test('partner rehearsal returns only aggregate checks and leaves both cases unfi
     documentedDecreasePaise: 4000000, nextAction: 'missing_owner', recoveredOriginal: true,
   });
 });
+
+test('a marked upload retains its byte identity from preflight through export', async t => {
+  const { client, post } = await fixture(t);
+  const marked = '\uFEFF' + source;
+  const check = await post('/api/bank/preflight', marked);
+  assert.equal(check.valid, true);
+  const intent = client.prepare(marked);
+  assert.equal(check.digest, intent.digest);
+  assert.notEqual(check.digest, client.prepare(source).digest);
+
+  const first = await intent.send();
+  assert.equal((await client.prepare(marked, intent.key).send()).handle, first.handle);
+  await assert.rejects(client.prepare(source, intent.key).send(), { code: 'rejected', status: 409 });
+  const approved = await post('/api/bank/' + first.handle + '/decision',
+    JSON.stringify({ decision: 'approve', proposalId: first.preview?.proposalId }));
+  const filed = await client.resume(first.handle, marked);
+  const exported = await client.readFiling(filed, marked, { expectedDigest: approved.exportDigest });
+  assert.equal(JSON.parse(exported).receipt.digest, check.digest);
+  await assert.rejects(client.readFiling(filed, source), /confirmed filing/);
+});
