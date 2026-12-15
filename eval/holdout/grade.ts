@@ -1,7 +1,7 @@
 // Independent holdout grader. Expected values come only from the frozen JSON
 // keys. The parser and reviewer are the subjects under test, never the oracle.
 import { readFileSync, readdirSync } from 'node:fs'
-import { isDeepStrictEqual } from 'node:util'
+import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { parsePacket } from '../../src/bank/parse.ts'
 import { review } from '../../src/bank/engine.ts'
 
@@ -28,17 +28,22 @@ export type Answer = {
   exclusions: { transactionId: string; reason: string; creditIds: string[] }[]
   missingFlags: string[]; unusedEvidenceIds: string[]
   actions: { id: string; sources: string[] }[]
+  previewStatus?: string
 }
 
 const folder = new URL('./', import.meta.url)
 export const read = (path: string | URL) => readFileSync(new URL(path, folder), 'utf8')
 
 export function keys(dir = 'keys/'): Key[] {
-  return readdirSync(new URL(dir, folder)).filter(f => f.endsWith('.json')).sort()
-    .map(f => JSON.parse(read(dir + f)) as Key)
+  const base = new URL(dir.endsWith('/') ? dir : dir + '/', folder)
+  return readdirSync(base).filter(f => f.endsWith('.json')).sort()
+    .map(f => JSON.parse(read(new URL(f, base))) as Key)
 }
 
-const sort = (ids: string[]) => [...ids].sort()
+function sort(ids: string[]) {
+  if (!Array.isArray(ids)) throw new TypeError('Expected an array of IDs.')
+  return [...ids].sort()
+}
 const str = (v: unknown) => JSON.stringify(v)
 
 // Every citation is bound to its transaction and link kind, so a real ID cited
@@ -47,6 +52,7 @@ export function citations(a: Pick<Answer, 'transfers' | 'exclusions' | 'unusedEv
   const out: string[] = []
   for (const t of a.transfers) {
     for (const kind of ['creditIds', 'ownerIds', 'relationshipIds', 'assertionIds'] as const) {
+      if (!Array.isArray(t[kind])) throw new TypeError('Expected an array of ' + kind + '.')
       for (const id of t[kind]) out.push(str([t.transactionId, kind, id]))
     }
   }
@@ -72,6 +78,7 @@ export function grade(key: Key, got: Answer): Grade {
     paiseError += Math.abs(Number(key[f]) - Number(got[f]))
   }
   check('partial', key.partial, got.partial)
+  if (Object.hasOwn(got, 'previewStatus')) check('previewStatus', key.previewStatus, got.previewStatus)
   const facts = (t: Answer['transfers'][number]) => [t.transactionId, t.date, t.senderId, t.paise, t.flagged,
     t.verdict, t.personId ?? null, t.role ?? null]
   check('transfers', key.transfers!.map(facts), got.transfers.map(facts))
@@ -82,10 +89,16 @@ export function grade(key: Key, got: Answer): Grade {
   check('actions in priority order', key.actions!.map(a => [a.id, sort(a.sources)]),
     got.actions.map(a => [a.id, sort(a.sources)]))
 
-  const want = new Set(citations(key as Answer))
-  const have = new Set(citations(got))
-  const missingCitations = [...want].filter(c => !have.has(c))
-  const extraCitations = [...have].filter(c => !want.has(c))
+  // Consume each expected citation once. A repeat on the same link is extra.
+  const remaining = new Map<string, number>()
+  for (const c of citations(key as Answer)) remaining.set(c, (remaining.get(c) ?? 0) + 1)
+  const extraCitations: string[] = []
+  for (const c of citations(got)) {
+    const count = remaining.get(c) ?? 0
+    if (count === 0) extraCitations.push(c)
+    else remaining.set(c, count - 1)
+  }
+  const missingCitations = [...remaining].flatMap(([c, count]) => Array<string>(count).fill(c))
   if (missingCitations.length) errors.push('missing citations: ' + missingCitations.join(' '))
   if (extraCitations.length) errors.push('extra citations: ' + extraCitations.join(' '))
 
@@ -121,17 +134,39 @@ export function summarize(title: string, grades: Grade[], attempts: number) {
   return lines.join('\n')
 }
 
-if (import.meta.main) {
-  const results = process.argv.indexOf('--results')
-  if (results > 0) {
-    // Grade a transcribed results file: { "<case>": Answer } against a key folder.
-    const dir = process.argv[process.argv.indexOf('--keys') + 1] ?? 'keys/'
-    const answers = JSON.parse(readFileSync(process.argv[results + 1], 'utf8')) as Record<string, Answer>
-    const graded = keys(dir).filter(k => k.case in answers).map(k => grade(k, answers[k.case]))
-    console.log(summarize('Graded results file', graded, Object.keys(answers).length))
+// Invalid intake cases have no reviewer answer. Every valid key requires exactly one.
+export function gradeResults(all: Key[], source: string): Grade[] {
+  const valid = all.filter(k => k.valid)
+  const answers = JSON.parse(source) as Record<string, Answer>
+  // Ignore indentation and string escaping. Repeated fields disappear on
+  // parsing, as do fractional paise that would round to a matching integer.
+  const structure = (text: string) => text.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/\s+/g, '')
+  if (structure(source) !== structure(str(answers))) {
+    throw new TypeError('Use unique result fields and integer paise.')
+  }
+  if (!answers || typeof answers !== 'object' || Array.isArray(answers) || !valid.length) {
+    throw new TypeError('Expected a results object and at least one valid case.')
+  }
+  const expected = sort(valid.map(k => k.case))
+  if (!isDeepStrictEqual(expected, Object.keys(answers).sort())) {
+    throw new TypeError('Expected exactly one answer per valid case: ' + expected.join(', '))
+  }
+  return valid.map(k => grade(k, answers[k.case]))
+}
+
+function run() {
+  const { values } = parseArgs({ options: {
+    results: { type: 'string' }, keys: { type: 'string' }, 'with-blind': { type: 'boolean' },
+  } })
+  if (values.keys !== undefined && (!values.keys || !values.results || values['with-blind'])) {
+    throw new TypeError('Use --keys with --results and without --with-blind.')
+  }
+  const all = [...keys(values.keys), ...(values['with-blind'] ? keys('blind/keys/') : [])]
+  if (values.results !== undefined) {
+    const graded = gradeResults(all, readFileSync(values.results, 'utf8'))
+    console.log(summarize('Graded results file', graded, graded.length))
     if (graded.some(g => !g.exact || g.paiseError || g.unsupported)) process.exitCode = 1
   } else {
-    const all = [...keys(), ...(process.argv.includes('--with-blind') ? keys('blind/keys/') : [])]
     const grades: Grade[] = []
     let ok = true
     for (const key of all) {
@@ -143,9 +178,17 @@ if (import.meta.main) {
         ok &&= pass
         continue
       }
-      grades.push(grade(key, review(parsePacket(source)) as unknown as Answer))
+      grades.push(grade(key, review(parsePacket(source))))
     }
     console.log(summarize('Bank holdout · parser and reviewer against frozen hand keys', grades, grades.length))
-    if (!ok || grades.some(g => !g.exact)) process.exitCode = 1
+    if (!ok || !grades.length || grades.some(g => !g.exact)) process.exitCode = 1
+  }
+}
+
+if (import.meta.main) {
+  try { run() }
+  catch (error) {
+    console.error(error instanceof TypeError ? error.message : 'Could not load holdout keys or results.')
+    process.exitCode = 1
   }
 }
