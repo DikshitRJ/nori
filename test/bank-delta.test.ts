@@ -147,3 +147,19 @@ test('moving an assertion from an account to an identically labelled transaction
   assert.equal(sources[0].status, 'retargeted');
   assert.equal(change.familyPaise, 0);
 });
+
+test('same-value ownership proof replacement changes citations without changing attributed paise', () => {
+  const a = sample();
+  const b = sample();
+  b.evidence.reverse();
+  const baseline = compareRevisions(a, b);
+  assert.ok(!baseline.movements.some(row => row.changed));
+  b.evidence[1].rowId = 'O2';
+  const result = compareRevisions(a, b);
+  assert.equal(result.change.familyPaise, 0);
+  assert.ok(result.movements.every(r => r.changed));
+  assert.deepEqual(result.movements[0].before.ownerIds, ['O1']);
+  assert.deepEqual(result.movements[0].after.ownerIds, ['O2']);
+  assert.deepEqual(result.locations.after.at(-1), { rowId: 'O2', pointer: '/evidence/1' });
+  assert.deepEqual(result.sources.map(r => r.status), ['removed', 'added']);
+});

@@ -10,6 +10,11 @@ function catalog(packet: Packet) {
   return rows;
 }
 
+// One location per row, even if many transfers depend on the same evidence.
+export function sourceLocations(packet: Packet) {
+  return [...catalog(packet)].map(([rowId, { pointer }]) => ({ rowId, pointer }));
+}
+
 // A shared source ID does not prove continuity when it targets another entity.
 // The separators cannot occur in validated IDs.
 function target(row: Row) {

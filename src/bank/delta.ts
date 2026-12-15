@@ -1,4 +1,5 @@
-import { sourceChanges } from './delta-sources.ts';
+import { isDeepStrictEqual } from 'node:util';
+import { sourceChanges, sourceLocations } from './delta-sources.ts';
 import { review } from './engine.ts';
 import type { Packet, Report } from './types.ts';
 
@@ -36,6 +37,8 @@ function index(packet: Packet, report: Report) {
       return {
         state, flagged: flags.has(id), paise: credit?.paise ?? null, verdict: credit?.verdict ?? null,
         creditIds: credit?.creditIds ?? [],
+        ownerIds: credit?.ownerIds ?? [], relationshipIds: credit?.relationshipIds ?? [],
+        assertionIds: credit?.assertionIds ?? [],
         excluded: issues.map(({ reason, creditIds }) => ({ reason, creditIds })),
       };
     },
@@ -54,7 +57,8 @@ function movement(a: ReturnType<typeof index>, b: ReturnType<typeof index>) {
   return ids.map(transactionId => {
     const before = a.get(transactionId);
     const after = b.get(transactionId);
-    return { transactionId, before, after, change: difference(contribution(before), contribution(after)) };
+    const changed = !isDeepStrictEqual(before, after);
+    return { transactionId, changed, before, after, change: difference(contribution(before), contribution(after)) };
   });
 }
 
@@ -122,6 +126,7 @@ export function compareRevisions(original: Packet, revised: Packet) {
   const movements = movement(index(original, before), index(revised, after));
   return {
     before: balances(before), after: balances(after),
+    locations: { before: sourceLocations(original), after: sourceLocations(revised) },
     sources: sourceChanges(original, revised),
     alertReasonChanged: original.alertReason !== revised.alertReason,
     replay: replay(original, revised, before, after),
