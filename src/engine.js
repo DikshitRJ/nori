@@ -74,3 +74,29 @@ export function validate(batch) {
 function covered(batch, row) {
   return batch.from <= row.date && row.date <= batch.to;
 }
+
+// Called only after out-of-scope, repeated and competing claims are separated.
+function decideSingleClaim(claim, bankRows) {
+  if (bankRows.some(row => row.kind === 'REVERSAL')) {
+    return { status: 'reversed', reason: 'A reversal references this payment. Check the statement history.' };
+  }
+  if (bankRows.length > 1) {
+    return { status: 'ambiguous', reason: 'Multiple credits share this reference. Request a unique payment record.' };
+  }
+  if (bankRows.length === 0) {
+    return { status: 'not_found', reason: 'Reference absent from this extract. Ask for bank confirmation.' };
+  }
+
+  const [credit] = bankRows;
+  const differences = [];
+  if (claim.date !== credit.date) differences.push('date');
+  if (claim.paise !== credit.paise) differences.push('amount');
+  if (differences.length) {
+    return {
+      status: 'conflict',
+      reason: 'Check the ' + differences.join(' and ') + ' against bank row ' + credit.id + '.',
+      deltaPaise: claim.paise - credit.paise,
+    };
+  }
+  return { status: 'verified', reason: 'Reference, date and amount match one available credit.' };
+}
