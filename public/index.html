@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CreditMatch · Registration payments</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <a href="#workspace" class="skip">Skip to case</a>
+  <header>
+    <div class="wrap header-inner">
+      <div class="brand">
+        <svg viewBox="0 0 38 38" width="38" height="38" aria-hidden="true">
+          <rect width="38" height="38" rx="10" fill="#93efb9"/>
+          <path d="M9 13h12M9 19h7M9 25h5m4-3 4 4 9-12" stroke="#112e29" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+        </svg>
+        CreditMatch
+      </div>
+      <span class="mode">Local rehearsal · No AI</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="intro">
+      <div>
+        <div class="kicker">Treasurer’s workspace</div>
+        <h1>Registration payments</h1>
+      </div>
+      <div aria-label="Independent batches" role="group" class="switch">
+        <button data-slot="0" aria-pressed="true">Case A</button>
+        <button data-slot="1" aria-pressed="false">Case B</button>
+      </div>
+    </div>
+    <div id="workspace" tabindex="-1"></div>
+    <div id="message" role="status" aria-live="polite"></div>
+    <footer>Use synthetic records only. Each decision affects a local mock register. Live judging requires a separate TrueForge session and its native approval.</footer>
+  </main>
+  <noscript>This workspace needs JavaScript to read batches and display results.</noscript>
+</body>
+</html>
