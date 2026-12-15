@@ -1,0 +1,9 @@
+{
+  "name": "creditmatch-forge",
+  "version": "0.1.0",
+  "description": "Reconcile synthetic registration claims against direct bank credits.",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": { "test": "node --test", "start": "node src/server.js" }
+}
