@@ -105,6 +105,19 @@ function dailyActivity(transfers: Transfer[]) {
   });
 }
 
+function nameCollisions(packet: Packet, transfers: Transfer[]) {
+  const counted = new Set(transfers.flatMap(t => t.creditIds));
+  const rows = packet.credits.filter(c => counted.has(c.rowId) && c.displayName !== undefined);
+  const names = Map.groupBy(rows, c => c.displayName!);
+  // Exact display equality is merely a prompt to check account IDs. Do not
+  // collapse different accounts or treat alternate spellings as identities.
+  return [...names].flatMap(([displayName, group]) => {
+    const senderIds = unique(group.map(c => c.senderId));
+    return senderIds.length > 1
+      ? [{ displayName, senderIds, sources: unique(group.map(c => c.rowId)) }] : [];
+  }).sort((a, b) => compare(a.displayName, b.displayName));
+}
+
 // Analytics project the validated case report. They never reclassify a transfer.
 export function analyze(packet: Packet, report: Report) {
   const { transfers } = report;
@@ -115,5 +128,5 @@ export function analyze(packet: Packet, report: Report) {
       throw new Error('Alert totals do not reconcile with the ledger.');
     }
   }
-  return { flagged, unflagged, days: dailyActivity(transfers), senders: senderExposure(report), checks: rowControls(packet, report), flags: flagCoverage(packet, report) };
+  return { flagged, unflagged, collisions: nameCollisions(packet, transfers), days: dailyActivity(transfers), senders: senderExposure(report), checks: rowControls(packet, report), flags: flagCoverage(packet, report) };
 }

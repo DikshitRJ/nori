@@ -106,3 +106,15 @@ test('daily activity uses booking dates, suppresses empty days and carries gross
   const conflict = run({ credits: [c1, c2, { ...c2, rowId: 'C5', paise: 8 }] });
   assert.deepEqual(conflict.days.map(d => d.date), [span.from]);
 });
+
+test('same-label hints preserve account separation and ignore out-of-scope or absent labels', () => {
+  const first = { ...c1, displayName: 'A & B' };
+  const second = { ...c2, displayName: 'A & B' };
+  const outside = { ...second, senderId: 'U', recipientId: 'OTHER', rowId: 'X' };
+  const a = run({ credits: [first, second, outside, { ...first, rowId: 'C3', displayName: 'a & b' }] });
+  assert.deepEqual(a.collisions, [{ displayName: 'A & B', senderIds: ['B', 'S'], sources: ['C1', 'C2'] }]);
+  assert.deepEqual(a.senders.map(t => [t.senderId, t.familyPaise]), [['S', 101], ['B', 0]]);
+  assert.deepEqual(run({ credits: [first, outside, c2] }).collisions, []);
+  assert.deepEqual(run({ credits: [first, { ...second, displayName: 'a & b' }] }).collisions, []);
+  assert.deepEqual(run().collisions, []);
+});
