@@ -87,7 +87,7 @@ The live register persists in local SQLite under `.live/`. Treat that directory 
 
 `npm run score` runs [29 bank cases](eval/bank-cases.ts), [25 CreditMatch cases](eval/cases.js) and [15 LoanLens cases](eval/dossiers.js). The [bank scorer](eval/bank-score.ts) checks 24 valid cases and five expected intake failures. It compares evidence links, follow-up actions and sources, exact paise, unsupported attributions, unexpected writes and receipt consistency on retry. It uses disposable in-memory SQLite registers.
 
-`npm test` runs local Node and Python tests. These checks use no model inference. Assess native approval, model explanations and session timing separately in live TrueForge sessions.
+`npm test` runs local Node and Python tests. These checks use no model inference. `npm run benchmark` compares [three information conditions on paired synthetic packets](docs/bank-benchmark.md). To grade completed TrueForge turns, use the [read-only live scorer](docs/bank-live.md) with native decisions and distinct handles. The observer includes failed attempts and reports processing and review time separately.
 
 ## Other workflows
 
