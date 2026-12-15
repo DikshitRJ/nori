@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { ToolError } from '../tools.js';
 import { parsePacket } from './parse.ts';
+import { initialize } from './db-schema.ts';
 import { review } from './engine.ts';
 import type { Packet, Report, Action } from './types.ts';
 
@@ -77,22 +78,13 @@ function receiptFor(p: Preview, receiptId: string, reportId: string): Receipt {
 // represents a consequential change to the mock register.
 export function createBankStore(path = ':memory:', now = Date.now) {
   const db = new DatabaseSync(path);
-  db.exec(`
-    PRAGMA foreign_keys = ON;
-    PRAGMA busy_timeout = 3000;
-    PRAGMA synchronous = FULL;
-    CREATE TABLE IF NOT EXISTS packets (
-      handle TEXT PRIMARY KEY, digest TEXT NOT NULL, source TEXT NOT NULL, report TEXT NOT NULL
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS proposals (
-      handle TEXT PRIMARY KEY REFERENCES packets, preview TEXT NOT NULL,
-      denied INTEGER NOT NULL DEFAULT 0
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS filings (
-      handle TEXT PRIMARY KEY REFERENCES proposals, proposal TEXT UNIQUE NOT NULL,
-      report TEXT NOT NULL, receipt TEXT NOT NULL
-    ) STRICT;
-  `);
+  try {
+    db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000; PRAGMA synchronous = FULL;');
+    atomic(() => initialize(db));
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 
   function atomic<T>(fn: () => T): T {
     db.exec('BEGIN IMMEDIATE');
