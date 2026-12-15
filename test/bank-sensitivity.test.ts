@@ -85,3 +85,22 @@ test('similar ownership rows with different coverage are never treated as interc
   assert.equal(result.rows.find(r => r.rowId === 'O1')?.deltaFamilyPaise, -12_000_000);
   assert.equal(result.rows.find(r => r.rowId === 'O2')?.effect, 'redundant_support');
 });
+
+test('an owner dispute can conceal a second relationship conflict on the same bookings', () => {
+  const { ordinary: packet } = examples();
+  packet.evidence.push(
+    { rowId: 'O2', type: 'ownership', senderId: 'AC1', personId: 'P2', from: packet.from, to: packet.to },
+    { rowId: 'R2', type: 'relationship', personId: 'P1', recipientPersonId: 'P9',
+      role: 'child', from: packet.from, to: packet.to },
+  );
+  const result = sensitivity(packet, review(packet));
+  const originalOwner = result.rows.find(row => row.rowId === 'O2')!;
+  assert.deepEqual(originalOwner.revealedEvidenceIds, ['R1', 'R2']);
+  assert.ok(originalOwner.affected.every(t => t.from === 'owner_conflict' && t.to === 'relationship_conflict'));
+  assert.deepEqual(originalOwner.conflictsRemoved, []);
+  assert.equal(originalOwner.deltaFamilyPaise, 0);
+  const alternateOwner = result.rows.find(row => row.rowId === 'O1')!;
+  assert.deepEqual(alternateOwner.revealedEvidenceIds, []);
+  assert.ok(alternateOwner.affected.every(t => t.to === 'missing_relationship'));
+  assert.deepEqual(alternateOwner.conflictsRemoved, ['T1', 'T2', 'T3', 'T4']);
+});

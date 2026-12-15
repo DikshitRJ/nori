@@ -8,13 +8,19 @@ function conflict(verdict: Verdict) {
   return verdict === 'owner_conflict' || verdict === 'relationship_conflict';
 }
 
-function compareBooking(before: Transfer, after: Transfer) {
+function compareBooking(before: Transfer, after: Transfer, newlyConsidered: Set<string>) {
   if (!after || before.transactionId !== after.transactionId || before.senderId !== after.senderId ||
       before.paise !== after.paise || before.date !== after.date || before.flagged !== after.flagged ||
       !isDeepStrictEqual(before.creditIds, after.creditIds)) {
     throw new Error('Evidence replay changed the booked ledger.');
   }
-  return before.verdict === after.verdict ? [] : [{
+  if (before.verdict === after.verdict) return [];
+  // An ownership conflict stops the original relationship check. The
+  // alternate path may consult records that the original never reached.
+  for (const id of after.relationshipIds) {
+    if (!before.relationshipIds.includes(id)) newlyConsidered.add(id);
+  }
+  return [{
     transactionId: before.transactionId, from: before.verdict, to: after.verdict,
     paise: before.paise, creditIds: [...before.creditIds],
   }];
@@ -54,13 +60,15 @@ export function sensitivity(packet: Packet, report: Report) {
     if (!supportCount || type === 'assertion' || equivalent.get(linkKey(row))!.length > 1) {
       const effect: Effect = !supportCount ? 'unused' : type === 'assertion' ? 'assertion_only' : 'redundant_support';
       counts[effect]++;
-      return { rowId, type, effect, supportCount, affected: [], conflictsRemoved: [],
+      return { rowId, type, effect, supportCount, affected: [], conflictsRemoved: [], revealedEvidenceIds: [],
         gainedFamilyPaise: 0, lostFamilyPaise: 0, deltaFamilyPaise: 0 };
     }
     const alternate = review({ ...packet, evidence: packet.evidence.filter(e => e.rowId !== rowId) });
     if (alternate.ledgerPaise !== ledgerPaise || alternate.partial !== partial ||
         alternate.transfers.length !== report.transfers.length) throw new Error('Evidence replay changed ledger coverage.');
-    const affected = report.transfers.flatMap((t, i) => compareBooking(t, alternate.transfers[i]));
+    const newlyConsidered = new Set<string>();
+    const affected = report.transfers.flatMap((t, i) => compareBooking(t, alternate.transfers[i], newlyConsidered));
+    const revealedEvidenceIds = [...newlyConsidered].sort();
     const effect: Effect = affected.length ? 'verdict_change' : 'redundant_support';
     counts[effect]++;
     const conflictsRemoved = affected.filter(t => conflict(t.from) && !conflict(t.to)).map(t => t.transactionId);
@@ -73,7 +81,7 @@ export function sensitivity(packet: Packet, report: Report) {
         report.unattributedPaise - alternate.unattributedPaise !== deltaFamilyPaise) {
       throw new Error('Evidence replay does not reconcile to the changed bookings.');
     }
-    return { rowId, type, effect, supportCount, affected, conflictsRemoved,
+    return { rowId, type, effect, supportCount, affected, conflictsRemoved, revealedEvidenceIds,
       gainedFamilyPaise, lostFamilyPaise, deltaFamilyPaise };
   });
   rows.sort((a, b) => a.rowId < b.rowId ? -1 : a.rowId > b.rowId ? 1 : 0);
