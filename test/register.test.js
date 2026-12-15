@@ -56,3 +56,25 @@ test('a preview cannot cross cases, include a duplicate or authorize a modified 
   assert.deepEqual(receipt.registrationIds, ['R1', 'R2']);
   assert.equal(store.call('read_receipt', { caseId: other }).applied, false);
 });
+
+test('the preview window is fixed, the replacement supersedes it, and a retry is a read', () => {
+  let clock = 1;
+  const store = createRegister({ now: () => clock, proposalTtlMs: 100 });
+  const caseId = store.load(sample());
+  const first = store.call('preview_register', { caseId });
+  clock = 100;
+  assert.deepEqual(store.call('preview_register', { caseId }), first);
+  const stale = { caseId, proposalId: first.proposalId };
+  clock = 101;
+  assert.throws(() => store.call('apply_register', stale), /expired/i);
+  const next = store.call('preview_register', { caseId });
+  assert.notEqual(next.proposalId, first.proposalId);
+  assert.throws(() => store.call('apply_register', stale));
+  const key = { caseId, proposalId: next.proposalId };
+  const receipt = store.call('apply_register', key);
+  clock = 210;
+  assert.deepEqual(store.call('apply_register', key), receipt);
+  assert.deepEqual(store.call('read_receipt', { caseId }), receipt);
+  assert.equal(store.call('preview_register', { caseId }).proposalId, null);
+  assert.equal(receipt.version, 1);
+});
