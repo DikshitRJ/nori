@@ -1,3 +1,4 @@
+import { bankMetrics } from './bank/metrics.js';
 import { bankTrace } from './bank/trace.js';
 import { bankTools, reviewText } from './bank/tools.ts';
 import { checkNote } from './note-trace.js';
@@ -110,6 +111,7 @@ export async function sessionProgress(agentUrl, snapshot, send = request) {
     status: state?.state?.status ?? 'unknown',
     decision: bank ? bank.decision : approval?.approval?.status ?? null,
     verification: completed ? (bank?.verification ?? (loan ? checkNote : verifyTrace)(events, snapshot)) : null,
+    ...(bank ? bankMetrics(events, bank.decision) : {}),
     ...(completed && bank ? { textMatches: clean(state.state?.output?.content) === clean(reviewText(snapshot)) } : {}),
     ...(loan ? { textMatches: clean(state.state?.output?.content) === clean(snapshot.reviewText) } : {}),
     hasSummary: state?.type === 'turn.done' ? Boolean(state.state?.output?.content?.trim()) : null,

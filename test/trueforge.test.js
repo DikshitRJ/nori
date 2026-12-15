@@ -76,3 +76,19 @@ test('bank progress never combines turns or reads an unrelated session origin', 
     await assert.rejects(sessionProgress(target, bank, async () => assert.fail('unexpected read')), /origin/);
   }
 });
+
+test('bank metrics separate decision time and reject inconsistent clocks', async () => {
+  const { bankMetrics } = await import('../src/bank/metrics.js');
+  const event = (type, sec) => ({ type, created_at: new Date(sec * 1000).toISOString() });
+  const events = [
+    event('turn.created', 0), { ...event('model.message', 2), tool_calls: [{}, {}] },
+    event('tool.approval_required', 2.5), event('user.tool_approval', 8.25),
+    event('model.message', 9), event('turn.done', 10),
+  ];
+  assert.deepEqual(bankMetrics(events, 'allow'), { modelCalls: 2, toolCalls: 2,
+    timeToApprovalSeconds: 2.5, reviewSeconds: 5.75, processingSeconds: 4.25 });
+  assert.equal(bankMetrics(events.slice(0, -1), 'deny').processingSeconds, null);
+  assert.equal(bankMetrics(events, null).reviewSeconds, null);
+  events[3] = event('user.tool_approval', 2);
+  assert.equal(bankMetrics(events, 'allow').reviewSeconds, null);
+});
