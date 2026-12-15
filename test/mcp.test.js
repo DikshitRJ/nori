@@ -52,3 +52,26 @@ test('MCP handshake supports JSON responses without requiring SSE', async t => {
   assert.deepEqual((await rpc('ping')).result, {});
   assert.equal((await rpc('tools/list')).result.tools.length, 6);
 });
+
+test('the six MCP tools carry the same evidence and receipt across requests', async t => {
+  const { rpc, caseId } = await fixture(t);
+  async function call(name, args = {}) {
+    const { result } = await rpc('tools/call', { name, arguments: { caseId, ...args } });
+    assert.equal(result.isError, false);
+    assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+    return result.structuredContent;
+  }
+  const batch = await call('inspect_batch');
+  const match = await call('match_credits');
+  assert.equal(match.verifiedPaise, batch.bank.reduce((total, row) => total + row.paise, 0));
+  assert.deepEqual((await call('inspect_conflicts')).rows, []);
+  const preview = await call('preview_register');
+  assert.deepEqual(preview.changes, match.rows);
+  assert.equal((await call('read_receipt')).applied, false);
+  // Simulates a client forwarding a write after approval. No model or native session.
+  const submit = () => call('apply_register', { proposalId: preview.proposalId });
+  const [first, second] = await Promise.all([submit(), submit()]);
+  assert.equal(first.version, 1);
+  assert.deepEqual(first, second);
+  assert.deepEqual(await call('read_receipt'), first);
+});
