@@ -5,7 +5,7 @@ export const provider = {
     type: 'custom', name: 'ollama', base_url: 'http://127.0.0.1:11434/v1',
     models: [{
       name: 'qwen-local', model_id: model,
-      properties: { context_length: 32768, max_output_tokens: 3000 },
+      properties: { context_length: 32768, max_output_tokens: 3000, reasoning_efforts: ['none'] },
     }],
   },
 };
@@ -26,7 +26,7 @@ export const agent = {
     ].join('\n'),
     model: {
       type: 'fixed', name: 'ollama/qwen-local',
-      params: { temperature: 0, max_tokens: 3000, parallel_tool_calls: false },
+      params: { temperature: 0, max_tokens: 3000, reasoning_effort: 'none', parallel_tool_calls: false },
     },
     config: {
       iteration_limit: 12,
