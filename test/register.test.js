@@ -14,7 +14,11 @@ test('source and returned batches are detached, even for identical uploads', () 
   assert.notEqual(store.load(batch), caseId);
   batch.claims[0].paise = 7;
   store.call('inspect_batch', { caseId }).claims[0].paise = 9;
-  assert.deepEqual(store.call('inspect_batch', { caseId }), { caseId, ...sample() });
+  const { digest, ...snapshot } = store.call('inspect_batch', { caseId });
+  assert.deepEqual(snapshot, { caseId, ...sample() });
+  assert.match(digest, /^[a-f0-9]{64}$/);
+  assert.equal(store.call('preview_register', { caseId }).digest, digest);
+  assert.notEqual(store.call('inspect_batch', { caseId: store.load(batch) }).digest, digest);
   assert.equal(store.call('read_receipt', { caseId }).applied, false);
 });
 
@@ -51,6 +55,7 @@ test('a preview cannot cross cases, include a duplicate or authorize a modified 
   preview.changes[0].paise = 7;
   assert.throws(() => store.call('apply_register', { caseId: other, proposalId }));
   const receipt = store.call('apply_register', { caseId, proposalId });
+  assert.equal(receipt.digest, preview.digest);
   assert.equal(receipt.verifiedPaise, 80_000);
   assert.equal(receipt.changes[0].paise, 50_000);
   assert.deepEqual(receipt.registrationIds, ['R1', 'R2']);

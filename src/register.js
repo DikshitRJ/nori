@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { validate, reconcile } from './engine.js';
 import { checkArguments, ToolError } from './tools.js';
 
@@ -25,6 +25,7 @@ export function createRegister({
     if (cases.size >= maxCases) throw new ToolError('Case capacity reached. Wait for a case to expire.');
     const caseId = randomUUID();
     cases.set(caseId, {
+      digest: createHash('sha256').update(JSON.stringify(batch)).digest('hex'),
       batch: structuredClone(batch), deadline: time + caseTtlMs,
       version: 0, proposal: null, receipt: null,
     });
@@ -38,7 +39,7 @@ export function createRegister({
     expire(time);
     const entry = cases.get(caseId);
     if (!entry) throw new ToolError('Case missing or expired. Load the batch again.');
-    if (name === 'inspect_batch') return { caseId, ...structuredClone(entry.batch) };
+    if (name === 'inspect_batch') return { caseId, digest: entry.digest, ...structuredClone(entry.batch) };
     if (name === 'read_receipt') {
       return structuredClone(entry.receipt ?? {
         caseId, applied: false, receiptId: null, registrationIds: [], version: entry.version,
@@ -60,7 +61,7 @@ export function createRegister({
       const changes = result.rows.filter(row => row.status === 'verified');
       if (!changes.length || entry.receipt) {
         return {
-          caseId, version: entry.version, proposalId: null, expiresAt: null,
+          caseId, digest: entry.digest, version: entry.version, proposalId: null, expiresAt: null,
           changes: [], registrationIds: [], verifiedPaise: result.verifiedPaise,
           reason: entry.receipt ? 'Already applied. Read the receipt.' : 'No verified registrations.',
         };
@@ -71,7 +72,7 @@ export function createRegister({
         entry.proposal = {
           deadline,
           view: {
-            caseId, version: entry.version, proposalId: randomUUID(),
+            caseId, digest: entry.digest, version: entry.version, proposalId: randomUUID(),
             expiresAt: new Date(deadline).toISOString(),
             changes, registrationIds: changes.map(row => row.registration),
             verifiedPaise: result.verifiedPaise,
@@ -98,7 +99,7 @@ export function createRegister({
       // No asynchronous work between the version check and the single commit.
       // One mock ledger per case. The receipt is also its committed state.
       const receipt = {
-        caseId, proposalId: args.proposalId, receiptId: randomUUID(),
+        caseId, digest: entry.digest, proposalId: args.proposalId, receiptId: randomUUID(),
         applied: true, version: entry.version + 1, appliedAt: new Date(time).toISOString(),
         registrationIds: verified.map(row => row.registration),
         verifiedPaise: result.verifiedPaise, changes: verified,
