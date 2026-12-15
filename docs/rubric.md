@@ -33,3 +33,24 @@ Sum the distinct credits used by verified claims. Sum every other CREDIT row sep
 **Full pass** requires every status, reason, claim ID, registration, amount, bank evidence ID and signed difference to agree. Tolerance is zero paise. For a covered claim with a reference, cite all bank rows with that reference, even on a repeat. Otherwise the bank evidence list is empty. Cite unassigned credits by ID as well.
 
 Preview only verified registrations. Without verified claims, expect no proposal. A denial or an expired proposal must leave the register unchanged. After approval, compare the receipt against the verified registrations and total. Repeating the same approved operation must return the same receipt and version.
+
+## Three worked answers
+
+All amounts below are in paise. In each file, S2 is a 50,000 credit and S3 is a 30,000 credit.
+
+| Input | Verdicts | Verified | Unassigned | Preview |
+| --- | --- | ---: | ---: | --- |
+| [Ordinary](../examples/ordinary.json) | C1 matches S2. C2 matches S3. | 80,000 | 0 | R1 and R2 |
+| [Contested](../examples/contested.json) | C1 and C3 compete for S2. C2 conflicts with S3 by +5,000. | 0 | 80,000 | None |
+| [Repeated](../examples/repeated.json) | C3 duplicates C1. C1 matches S2 once. C2 matches S3. | 80,000 | 0 | R1 and R2 |
+
+## Check the local score
+
+Run `npm run score` at the repository root. [The 24 labelled cases](../eval/cases.js) include the variants above, malformed files, denied approval, expiry and an approved retry. The scorer prints every case, reports discrepancies and exits unsuccessfully if a check fails.
+
+- Precision divides correctly verified claims by all claims marked verified. Recall divides correctly verified claims by all expected verified claims.
+- Amount error adds absolute deviations for both totals across valid cases. Opposite errors cannot cancel.
+- Citation coverage counts required claim IDs, matching bank IDs per claim and unassigned credit IDs in their respective lists. Extra IDs fail the case even with full coverage.
+- The register check compares approved registrations with the receipt and counts unexpected registration writes. A simulated denial omits the write call. An invalid file must be rejected before any case is loaded.
+
+This score covers local tools and the mock register. It does not measure the quality of model explanations, live latency, the TrueForge approval interface or success on unseen inputs. Check those in the live session.
