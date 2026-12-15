@@ -40,3 +40,19 @@ test('an omitted reversal fails citation coverage even if every claim and amount
   assert.equal(totals.citations, 4);
   assert.equal(totals.amountError, 0);
 });
+
+test('a wrong explanation fails even when status, amount and citation lists are intact', () => {
+  for (const [name, id, wrong] of [
+    ['Exact pair', 'C1', 'No matching credit found.'],
+    ['Date mismatch only', 'C2', 'Check the amount against bank row S3.'],
+    ['Exact repeat', 'C3', 'Repeat of C2 for the same registration. Count only the first claim.'],
+    ['Two registrations', 'C1', 'Reference shared by claims C1, C2. Hold all competing claims.'],
+  ]) {
+    const scenario = cases.find(c => c.name === name);
+    const altered = reconcile(scenario.batch);
+    altered.rows.find(row => row.id === id).reason = wrong;
+    const failures = compareReport(scenario, altered, counters());
+    assert.equal(failures.length, 1);
+    assert.match(failures[0], /explanation/);
+  }
+});
