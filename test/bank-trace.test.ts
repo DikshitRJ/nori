@@ -66,6 +66,13 @@ test('trace binds exact evidence, proposal, connector, native vote and readback'
     copy.find(e => e.tool_call_id === field).content = '{}';
     assert.equal(bankTrace(copy, snapshot).decision, null);
   }
+  const duplicate = structuredClone(events);
+  duplicate[0].tool_calls[0].id = duplicate[2].tool_calls[0].id;
+  assert.equal(bankTrace(duplicate, snapshot).decision, null);
+  assert.equal(bankTrace([...events, events[1]], snapshot).decision, null);
+  const emptyId = structuredClone(events);
+  emptyId[0].tool_calls[0].id = emptyId[1].tool_call_id = '';
+  assert.equal(bankTrace(emptyId, snapshot).decision, null);
   const vote = events.find(e => e.type === 'user.tool_approval');
   assert.equal(bankTrace([...events, vote], snapshot).decision, null);
   vote.tool_call_id = 'unrelated';

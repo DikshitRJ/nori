@@ -10,9 +10,17 @@ function parse(text) {
 export function bankTrace(events, s) {
   const calls = events.flatMap((e, i) => e.type === 'model.message'
     ? (e.tool_calls ?? []).map(call => ({ ...call, pos: i })) : []);
+  const pending = { decision: null, verification: 'Native decision unconfirmed' };
+  const ids = new Set(calls.map(call => call.id));
+  if (ids.size !== calls.length || calls.some(c => typeof c.id !== 'string' || !c.id)) return pending;
+  const responses = new Map();
+  for (const event of events) {
+    if (event.type !== 'tool.response') continue;
+    if (!ids.has(event.tool_call_id) || responses.has(event.tool_call_id)) return pending;
+    responses.set(event.tool_call_id, event);
+  }
   const writeCalls = calls.filter(c => c.function?.name === 'submit_case_report');
   const [write] = writeCalls;
-  const pending = { decision: null, verification: 'Native decision unconfirmed' };
   if (!s.preview || writeCalls.length !== 1 || !s.serverName || write.tool_info?.server_name !== s.serverName ||
       !same(parse(write.function.arguments), { proposalId: s.preview.proposalId })) return pending;
   const pause = events.findIndex((e, i) => i > write.pos && e.type === 'tool.approval_required' &&
@@ -20,7 +28,10 @@ export function bankTrace(events, s) {
   const votes = events.filter((e, i) => i > pause && e.type === 'user.tool_approval' && e.tool_call_id === write.id);
   const decision = votes[0]?.approval?.status;
   if (pause < 0 || votes.length !== 1 || !['allow', 'deny'].includes(decision)) return pending;
-  const reply = call => events.find((e, i) => i > call.pos && e.type === 'tool.response' && e.tool_call_id === call.id);
+  const reply = call => {
+    const answer = responses.get(call.id);
+    return events.indexOf(answer) > call.pos ? answer : undefined;
+  };
   const matches = (call, expected) => same(parse(reply(call)?.content), expected);
   const [ledger, evidence, plan, submit, read] = calls;
   const { ledgerPaise, familyPaise, unattributedPaise, partial } = s.report;
