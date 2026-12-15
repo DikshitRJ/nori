@@ -75,12 +75,25 @@ export function setDraft(c, text, name) {
 
 async function perform(c, message, work) {
   if (c.busy) return
+  const focused = document.activeElement
+  const owned = c.el.contains(focused)
+  const inReview = focused.closest('.review')
+  const oldAction = focused.dataset.act
   c.busy = message
   c.error = ''
   render(c)
   try { await work() }
   catch (error) { c.error = error.message }
-  finally { c.busy = false; render(c) }
+  finally {
+    c.busy = false
+    render(c)
+    // Do not pull focus away from a different panel while its analyst works.
+    if (owned && document.activeElement===document.body) {
+      const target = c.error ? '.failure' : inReview ? '.review' :
+        oldAction==='run' ? '.alert' : '[data-act=run]'
+      c.el.querySelector(target)?.focus({preventScroll:true})
+    }
+  }
 }
 
 function sample(c, key) {
@@ -617,6 +630,8 @@ function inspectPanel(c, name) {
   for (const group of inspector.querySelectorAll('.refs')) {
     const detail = document.createElement('div')
     group.after(detail)
+    detail.setAttribute('aria-live','polite')
+    for (const source of group.children) source.setAttribute('aria-expanded','false')
     group.onclick = event => {
       const button = event.target.closest('button[data-source]')
       if (!button) return
@@ -633,7 +648,7 @@ function outcome(c) {
   const top = preview?.action || report.actions[0]
   const rest = report.actions.filter(item=>item.id!==top?.id)
   return html`
-    <div class="alert">
+    <div class="alert" tabindex="-1">
       <div class="bar">
         <button class="text" data-act="header">Original alert ↗</button>
         <small>${c.data.receipt.applied?'Filed · alert open':'Alert open'}</small>
@@ -652,7 +667,11 @@ function outcome(c) {
     ${analysisMenu(c.data)}
     ${ledger(c)}
     ${report.partial || report.missingFlags.length ? '':extras(c.data)}
-    ${controls(c)}`
+    ${controls(c)}
+    <nav class="case-jump" aria-label="Case ${c.slot} shortcuts">
+      <a href="#case-${c.key}">Back to case ${c.slot} ↑</a>
+      <a href="#case-${c.key==='a'?'b':'a'}">Go to case ${c.slot==='A'?'B':'A'}</a>
+    </nav>`
 }
 
 // Compare the effective source fields, independently of array and JSON key order.
@@ -732,7 +751,7 @@ function render(c) {
   const focus = c.el.contains(document.activeElement)
   c.el.innerHTML = html`
     ${ribbon(c)}
-    ${c.error?html`<p role="alert">${c.error}</p>`:''}
+    ${c.error?html`<p class="failure" role="alert" tabindex="-1">${c.error}</p>`:''}
     <div role="status">${c.busy||''}</div>
     ${c.data ? outcome(c) : intake(c)}`.value
   c.el.setAttribute('aria-busy',String(Boolean(c.busy)))
