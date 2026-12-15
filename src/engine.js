@@ -1,0 +1,53 @@
+// A deliberately closed input vocabulary. Validation messages never echo raw input.
+const identifier = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(value);
+const reference = value => typeof value === 'string' && /^[0-9]{12}$/.test(value);
+const money = value => Number.isSafeInteger(value) && value > 0 && value <= 10_000_000_000;
+
+function isoDay(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false;
+  const day = new Date(value);
+  return Number.isFinite(day.valueOf()) && day.toISOString().slice(0, 10) === value;
+}
+
+const claimSchema = {
+  id: identifier, registration: identifier, date: isoDay,
+  ref: value => value === null || reference(value), paise: money,
+};
+const bankSchema = {
+  id: identifier, kind: value => value === 'CREDIT' || value === 'REVERSAL',
+  date: isoDay, ref: reference, paise: money,
+};
+const batchSchema = {
+  currency: value => value === 'INR',
+  from: isoDay, to: isoDay,
+  claims: value => Array.isArray(value) && value.length >= 1 && value.length <= 30,
+  bank: value => Array.isArray(value) && value.length <= 30,
+};
+
+function checkShape(input, schema, path, errors) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    errors.push(path + ' must be an object.');
+    return;
+  }
+  if (Object.keys(input).some(key => !Object.hasOwn(schema, key))) {
+    errors.push(path + ' has unsupported fields.');
+  }
+  for (const [name, accepts] of Object.entries(schema)) {
+    if (!Object.hasOwn(input, name) || !accepts(input[name])) {
+      errors.push(path + '.' + name + ' is missing or invalid.');
+    }
+  }
+}
+
+/** Return all field errors at the current level before inspecting dependent data. */
+export function validate(batch) {
+  const errors = [];
+  checkShape(batch, batchSchema, 'batch', errors);
+  if (errors.length) return errors;
+  for (const [collection, schema] of [['claims', claimSchema], ['bank', bankSchema]]) {
+    for (const [index, row] of batch[collection].entries()) {
+      checkShape(row, schema, collection + '[' + index + ']', errors);
+    }
+  }
+  return errors;
+}
