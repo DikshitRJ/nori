@@ -193,3 +193,20 @@ function challenge(): Scenario[] {
 export function scenarios(): Scenario[] {
   return [...development(), ...challenge()];
 }
+
+// Reverse each array, then change only inert display text. Input pointers
+// move with their flags even though row IDs and financial facts must not.
+export function pairedInput(original: Scenario): Scenario {
+  const pair = structuredClone(original);
+  const { packet, expected } = pair;
+  packet.credits.reverse();
+  packet.evidence.reverse();
+  packet.flaggedIds.reverse();
+  for (const c of packet.credits) {
+    if (pair.seed % 2) delete c.displayName;
+    else c.displayName = 'Shared display';
+  }
+  const missing = expected.actions.find(a => a.id === 'missing_flag');
+  if (missing) missing.sources = expected.missingFlags.map(id => '/flaggedIds/' + packet.flaggedIds.indexOf(id));
+  return pair;
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scenarios } from '../eval/bank-benchmark-data.ts';
+import { pairedInput, scenarios } from '../eval/bank-benchmark-data.ts';
 
 test('development inputs have independent, deterministic answer keys across dates and flag mixes', () => {
   const samples = scenarios().filter(s => s.split === 'development');
@@ -49,5 +49,20 @@ test('full-size packets exercise both 100-row limits and simultaneous maximum fl
     assert.equal(expected.ledgerPaise, packet.credits.reduce((s, c) => s + c.paise, 0));
     assert.ok(Buffer.byteLength(JSON.stringify(packet)) < 131072);
     assert.equal(new Set(packet.credits.map(c => c.senderId)).size, 50);
+  }
+});
+
+test('paired input changes row order and inert labels without mutating the answer or losing source pointers', () => {
+  for (const s of scenarios()) {
+    const before = structuredClone(s);
+    const pair = pairedInput(s);
+    assert.deepEqual(s, before);
+    assert.notDeepEqual(pair.packet, s.packet);
+    assert.deepEqual(pair.expected.transfers, s.expected.transfers);
+    assert.deepEqual(pair.packet.flaggedIds, s.packet.flaggedIds.toReversed());
+    if (s.expected.missingFlags.length) {
+      assert.deepEqual(pair.expected.actions.find(a => a.id === 'missing_flag')?.sources, ['/flaggedIds/0']);
+    }
+    for (const c of pair.packet.credits) assert.equal(c.displayName, s.seed % 2 ? undefined : 'Shared display');
   }
 });
