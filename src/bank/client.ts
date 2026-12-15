@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { filing } from './filing.ts';
 import { readLocal } from './client-http.ts';
 export { BankClientError } from './client-http.ts';
 import { parsePacket } from './parse.ts';
@@ -7,6 +8,8 @@ import { review } from './engine.ts';
 import { sha, type Snapshot } from './store.ts';
 
 type Settings = { live?: boolean; port?: number; timeoutMs?: number };
+type Observation = Snapshot & { live: boolean; uncertain?: boolean; exportDigest: string | null };
+export type BankView = Omit<Observation, 'packet' | 'uncertain'> & { sessionUncertain: boolean };
 type RequestOptions = { signal?: AbortSignal };
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -17,7 +20,7 @@ function caseId(value: unknown): asserts value is string {
 
 // Bind every read to the exact input bytes retained by the caller. Do not
 // expose free text, host URLs or unvalidated analytics through this client.
-function evidence(source: string, live: boolean, handle: string, response: Snapshot & { live: boolean }) {
+function evidence(source: string, live: boolean, handle: string, response: Observation): BankView {
   const packet = parsePacket(source);
   const digest = sha(source);
   const report = review(packet);
@@ -25,7 +28,28 @@ function evidence(source: string, live: boolean, handle: string, response: Snaps
       !isDeepStrictEqual(packet, response.packet) || !isDeepStrictEqual(report, response.report)) {
     throw new Error('Bank response does not match the original case.');
   }
-  return { handle, digest, live, report };
+  const { preview, receipt, exportDigest } = response;
+  if (preview !== null) {
+    const action = report.actions[0];
+    const status = action.id === 'review' ? 'documented' : 'unresolved';
+    if (!preview || preview.digest !== digest || preview.status !== status ||
+        !uuid.test(preview.proposalId) || preview.proposalId === handle ||
+        !/^[a-f0-9]{64}$/.test(preview.reportDigest) ||
+        !Number.isFinite(Date.parse(preview.expiresAt)) || !isDeepStrictEqual(preview.action, action)) {
+      throw new Error('Invalid bank preview.');
+    }
+  }
+  if (receipt?.applied === true) {
+    const artifact = JSON.stringify(filing(response, live));
+    if (!uuid.test(receipt.reportId) || !uuid.test(receipt.receiptId) ||
+        new Set([handle, receipt.proposalId, receipt.reportId, receipt.receiptId]).size !== 4 ||
+        sha(artifact) !== exportDigest) throw new Error('Inconsistent bank filing.');
+  } else if (exportDigest !== null || !isDeepStrictEqual(receipt, { applied: false, status: 'pending' }) &&
+      !(preview && isDeepStrictEqual(receipt, { applied: false, status: 'denied' }))) {
+    throw new Error('Inconsistent unfiled case.');
+  }
+  return { handle, digest, live, report, preview, receipt, exportDigest,
+    sessionUncertain: live && response.uncertain !== false };
 }
 
 export function createBankClient({ live = false, port = live ? 4281 : 4280, timeoutMs = 30000 }: Settings = {}) {

@@ -115,6 +115,27 @@ test('a cancellation after intake is recoverable without starting a second live 
   finish.resolve();
   const recovered = await intent.send();
   assert.equal(recovered.digest, intent.digest);
+  assert.equal(recovered.sessionUncertain, true);
   assert.equal(launchBank.mock.callCount(), 1);
   assert.equal(calls.filter(s => s === 'POST /api/bank').length, 2);
+});
+
+test('readback separates unresolved approved filings from denials with no export', async t => {
+  const { client, post, calls } = await fixture(t);
+  for (const decision of ['approve', 'deny']) {
+    const intent = client.prepare(source);
+    const open = await intent.send();
+    assert.equal(open.receipt.status, 'pending');
+    assert.equal(open.exportDigest, null);
+    // Rehearsal fixture substitutes for operator action outside the client.
+    await post('/api/bank/' + open.handle + '/decision', JSON.stringify({
+      decision, proposalId: open.preview?.proposalId,
+    }));
+    const result = await intent.send();
+    assert.equal(result.receipt.status, decision === 'approve' ? 'unresolved' : 'denied');
+    assert.equal(result.receipt.applied, decision === 'approve');
+    assert.equal(result.exportDigest !== null, result.receipt.applied);
+    assert.equal(result.sessionUncertain, false);
+  }
+  assert.equal(calls.filter(c => c.includes('/decision')).length, 2);
 });
