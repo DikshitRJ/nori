@@ -36,3 +36,18 @@ test('challenge families and calendar seeds remain disjoint from development eve
   }
   assert.equal(challenge.filter(s => s.expected.actions.length >= 2).length, 18);
 });
+
+test('full-size packets exercise both 100-row limits and simultaneous maximum flag counts', () => {
+  const all = scenarios();
+  assert.equal(all.length, 60);
+  assert.equal(new Set(all.map(s => s.family)).size, 10);
+  const large = all.filter(s => s.packet.credits.length === 100);
+  assert.equal(large.length, 6);
+  assert.deepEqual(new Set(large.map(s => s.packet.flaggedIds.length)), new Set([50, 100]));
+  for (const { packet, expected } of large) {
+    assert.equal(packet.evidence.length, 100);
+    assert.equal(expected.ledgerPaise, packet.credits.reduce((s, c) => s + c.paise, 0));
+    assert.ok(Buffer.byteLength(JSON.stringify(packet)) < 131072);
+    assert.equal(new Set(packet.credits.map(c => c.senderId)).size, 50);
+  }
+});

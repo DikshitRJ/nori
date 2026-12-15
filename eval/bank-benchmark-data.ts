@@ -98,6 +98,37 @@ function development(): Scenario[] {
   return cases;
 }
 
+function fillAtLimit({ packet, expected, seed }: Scenario) {
+  // Two credits per fully documented account. The answer is the sum of
+  // 50 maximum-sized payments plus the arithmetic series 1..50 plus shifts.
+  const limit = 10_000_000_000;
+  const span = { from: packet.from, to: packet.to };
+  packet.credits = [];
+  packet.evidence = [];
+  packet.flaggedIds = [];
+  expected.transfers = [];
+  expected.ledgerPaise = expected.familyPaise = 50 * limit + 1275 + 50 * seed;
+  for (let account = 1; account <= 50; account++) {
+    const senderId = 'S' + account;
+    const personId = 'P' + account;
+    const owner = 'O' + account;
+    const relation = 'R' + account;
+    packet.evidence.push(
+      { ...span, type: 'ownership', rowId: owner, senderId, personId },
+      { ...span, type: 'relationship', rowId: relation, personId, recipientPersonId: 'D', role: 'sibling' },
+    );
+    for (const [index, paise] of [limit, account + seed].entries()) {
+      const id = (index * 50) + account;
+      const date = index ? packet.to : packet.from;
+      const flagged = seed % 2 === 0 || index === 0;
+      if (flagged) packet.flaggedIds.push('T' + id);
+      packet.credits.push({ rowId: 'C' + id, transactionId: 'T' + id, senderId, recipientId: 'A', date, paise });
+      expected.transfers.push({ transactionId: 'T' + id, senderId, date, paise, flagged, creditIds: ['C' + id],
+        personId, role: 'sibling', verdict: 'family', ownerIds: [owner], relationshipIds: [relation], assertionIds: [] });
+    }
+  }
+}
+
 function challenge(): Scenario[] {
   const cases: Scenario[] = [];
   for (const seed of seeds.challenge) {
@@ -106,6 +137,7 @@ function challenge(): Scenario[] {
       cases.push(scenario);
       return scenario;
     };
+    fillAtLimit(make('full ledger and full evidence'));
     const swap = make('new owner with a documented other role');
     const last = { from: swap.packet.to, to: swap.packet.to };
     swap.packet.evidence[0].to = swap.packet.credits[1].date;
