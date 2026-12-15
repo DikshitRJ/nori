@@ -124,3 +124,18 @@ export function preflight(source: string): Preflight {
   }
   return { valid: true, warnings: warnings(packet) };
 }
+
+export const byteLimit = 128 * 1024;
+
+// Match the HTTP loader exactly. Retain a leading BOM so that a preflight
+// cannot silently change bytes the server or a digest check would reject.
+export function preflightBytes(input: Uint8Array): Preflight {
+  if (input.byteLength > byteLimit) return { valid: false, error: { code: 'file_limit', pointers: [''] } };
+  let source: string;
+  try {
+    source = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(input);
+  } catch {
+    return { valid: false, error: { code: 'invalid_utf8', pointers: [''] } };
+  }
+  return preflight(source);
+}

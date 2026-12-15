@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { preflight } from '../src/bank/contract.ts';
+import { preflight, preflightBytes } from '../src/bank/contract.ts';
 import { cases } from '../eval/bank-cases.ts';
 
 const source = cases()[0].source;
@@ -132,4 +132,19 @@ test('coverage diagnostics flag unused evidence and same-name accounts without d
     unused_no_sender: ['/evidence/4'],
     unused_other_recipient: ['/evidence/2'],
   });
+});
+
+test('raw preflight rejects invalid UTF-8, silent BOM stripping and a one-byte overflow', () => {
+  const packet = ordinary();
+  packet.alertReason = '₹'.repeat(300);
+  const raw = Buffer.from(JSON.stringify(packet));
+  const exact = Buffer.concat([raw, Buffer.alloc(131072 - raw.byteLength, 32)]);
+  assert.equal(preflightBytes(exact).valid, true);
+  assert.deepEqual(preflightBytes(Buffer.concat([exact, Buffer.from(' ')])), {
+    valid: false, error: { code: 'file_limit', pointers: [''] },
+  });
+  assert.deepEqual(preflightBytes(Buffer.from([0xc3, 0x28])), {
+    valid: false, error: { code: 'invalid_utf8', pointers: [''] },
+  });
+  assert.equal(preflightBytes(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), raw])).valid, false);
 });
