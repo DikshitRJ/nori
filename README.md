@@ -41,3 +41,10 @@ Upload one UTF-8 JSON object up to 64 KiB for a single synthetic INR account. Gi
 `npm run score` checks [24 labelled scenarios](eval/cases.js) and reports per-case failures, verification precision and recall, exact citation coverage, amount error and unexpected writes. `npm test` exercises the engine, permutations, HTTP service, MCP, session configuration and receipt handling. Both run locally without inference. Judge live model output separately.
 
 See the [tool contract](docs/tools.md), [license and reuse notes](docs/dependencies.md) and [agent configuration](src/agent.js). The local service uses exact reference, date and amount matching. It cannot prove payer identity, resolve splits or settlement delays, or detect a forged statement. Gross unassigned credits include reversed credits. They are not a balance. Each case has an independent in-memory register. Reloading a file creates a new case.
+
+## Live checks and recovery
+
+- A refresh reads the original session. It never starts a new one. [Trace verification](src/trace.js) checks the tool results and approval order against the register. It does not grade model prose. Read the explanation beside the deterministic evidence.
+- A model error or missing answer is an incomplete run. Show the warnings and the last confirmed receipt. Never treat an approval request or a timeout as success. Do not repeat a submission to recover a lost response.
+- An ambiguous reference or a reversal needs human investigation. A valid, fully held file should finish without an approval request. An invalid file stops at the loader with field errors before any inference.
+- One preview lasts ten minutes. Cases expire after one hour. Each submitted file gets an isolated register. Use this demo for one synthetic account per session. The [operator guide](docs/tools.md) covers storage, status and safety limits.
