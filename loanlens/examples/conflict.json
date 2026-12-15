@@ -1,0 +1,49 @@
+{
+  "asOf": "2026-12-16",
+  "documents": {
+    "bank": {
+      "subject": "TEST01",
+      "creditsCents": [
+        123400,
+        335999
+      ],
+      "balancesCents": [
+        120000,
+        210000
+      ]
+    },
+    "income": {
+      "subject": "TEST01",
+      "grossCents": 420000,
+      "netCents": 336000,
+      "date": "2026-12-01",
+      "tenureMonths": 36
+    },
+    "credit": {
+      "subject": "TEST01",
+      "score": 715,
+      "monthlyDebtCents": 105000,
+      "late30": 0,
+      "late60": 0,
+      "late90": 0,
+      "collections": 0,
+      "bankruptcies": 0
+    },
+    "tax": {
+      "subject": "TEST01",
+      "incomeCents": 5040000,
+      "wagesCents": 5040000,
+      "taxableCents": 4200000
+    },
+    "identity": {
+      "subject": "TEST01",
+      "expires": "2026-12-15"
+    },
+    "utility": {
+      "subject": "TEST02",
+      "date": "2026-11-30",
+      "dueCents": 6400,
+      "unpaidCents": 0
+    }
+  }
+}
