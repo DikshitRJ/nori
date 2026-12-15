@@ -21,7 +21,7 @@ const samples = {
 const cases = [newCase(), newCase()]
 let current = 0
 function newCase() {
-  return { draft:'', name:'', busy:false, error:'', view:null, editing:true, selected:null }
+  return { draft:'', name:'', busy:false, error:'', view:null, editing:true, expanded:new Map() }
 }
 
 async function request(path, data) {
@@ -44,6 +44,13 @@ function show(active, message = '') {
       ${active.error ? html`<div role="alert" class="error" tabindex="-1">${active.error}</div>` : ''}
       ${active.editing ? editor(active) : results(active)}
     </div>`.value
+  root.querySelectorAll('details[data-panel]').forEach(panel => {
+    const key = panel.dataset.panel
+    if (active.expanded.has(key)) panel.open = active.expanded.get(key)
+    panel.addEventListener('toggle', () => {
+      if (panel.isConnected) active.expanded.set(key, panel.open)
+    })
+  })
   root.setAttribute('aria-busy', String(active.busy))
   root.querySelectorAll('button,textarea,input').forEach(el => { el.disabled = active.busy })
   if (active.error && !active.busy) root.querySelector('.error').focus()
@@ -215,6 +222,7 @@ root.addEventListener('click', e => {
     try { batch = JSON.parse(active.draft) }
     catch { throw new Error('Invalid JSON. Check quotation marks, commas and brackets in the batch.') }
     const view = await request('/api/cases', batch)
+    active.expanded.clear()
     active.batch = batch
     active.loadedName = active.name || 'Manual input'
     active.view = view
@@ -246,7 +254,7 @@ function claimLine(row, batch, expanded) {
   const original = batch.claims.find(claim => claim.id === row.id)
   const bank = row.bankIds.map(id => batch.bank.find(item => item.id === id))
   return html`
-    <details class="claim" ${expanded ? 'open' : ''}>
+    <details class="claim" data-panel="row-${row.id}" ${expanded ? 'open' : ''}>
       <summary>
         <span class="identity"><b>${row.id}</b><span class="muted">${row.registration}</span></span>
         <span class="claim-amount">${money(row.paise)}</span>
@@ -282,7 +290,7 @@ function claims({batch, view}) {
 function statement({batch, view}) {
   const {rows, unassignedIds} = view.report
   return html`
-    <details class="card statement" ${unassignedIds.length ? 'open' : ''}>
+    <details class="card statement" data-panel="bank" ${unassignedIds.length ? 'open' : ''}>
       <summary>Bank statement</summary>
       <div class="statement-body">
         <p class="muted">Gross unassigned includes every unallocated credit. Reversals appear separately and do not reduce that total.</p>
@@ -306,7 +314,7 @@ function register({view, denied}) {
   const pending = !applied && !denied && preview.proposalId
   const changes = applied ? receipt.changes : preview.changes
   const heading = applied ? 'Register updated' : pending ? 'Proposed update' : 'No changes'
-  return html`<section class="card pad stack register">
+  return html`<section class="card pad stack register" aria-live="polite" tabindex="-1">
     <div>
       <p class="kicker">Mock register</p>
       <h2>${heading}</h2>
@@ -345,7 +353,9 @@ root.addEventListener('click', e => {
     const result = await request('/api/decision', {caseId, proposalId:preview.proposalId, decision})
     active.view.receipt = result.receipt
     active.denied = result.decision === 'deny'
-  }, 'Reading the mock register…')
+  }, 'Reading the mock register…').then(() => {
+    if (active === cases[current] && !active.error) root.querySelector('.register')?.focus()
+  })
 })
 
 function handoff({view}) {
@@ -363,7 +373,7 @@ function handoff({view}) {
     <p class="muted">${live
       ? 'Paste the instruction into a new session. These local results use deterministic rules. Approve actions only inside TrueForge.'
       : 'Preview only. This local server is in rehearsal mode. Start the live server and reload the batch to get a connected case ID.'}</p>
-    ${live ? html`<details><summary>Show instruction and case ID</summary>${prompt}</details>` : prompt}
+    ${live ? html`<details data-panel="handoff"><summary>Show instruction and case ID</summary>${prompt}</details>` : prompt}
     <p role="status" id="copied"></p>
   </section>`
 }
