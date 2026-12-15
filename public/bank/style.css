@@ -165,3 +165,10 @@ textarea { padding:16px; min-height:48vh; width:100%; border:1px solid #95b0a4; 
 .timing > div { display:block; background:var(--paper); border-radius:8px; padding:10px }
 .timing dt { font-size:.78rem }
 .timing dd { font-size:1.08rem }
+
+.panels { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(106px,100%),1fr)); gap:6px }
+.panels .quiet { background:var(--paper); border-color:var(--rule); padding:8px 5px; color:var(--leaf) }
+.record .refs { margin-top:6px }
+.record .ref { background:white; border:1px solid var(--rule) }
+.record .ref[aria-expanded=true] { background:var(--leaf); color:white }
+.record .record { border-left:3px solid var(--leaf); border-radius:0; margin-top:10px; background:white }

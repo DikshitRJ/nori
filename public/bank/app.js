@@ -385,6 +385,64 @@ export function controls(c) {
   </section>`
 }
 
+const panels = {
+  scope: { label:'Flag scope', draw:scopePanel },
+}
+
+export function analysisMenu(data) {
+  if (!data.analysis) return ''
+  return html`<section class="block analysis">
+    <div class="bar"><h3>Evidence breakdown</h3>
+      <small>${data.analysis.checks.rawRows} rows · ${data.analysis.checks.counted} counted transfers</small>
+    </div>
+    <div class="panels">${Object.entries(panels).map(([name,panel])=>
+      html`<button class="quiet" data-panel="${name}" aria-haspopup="dialog">${panel.label} ↗</button>`)}</div>
+  </section>`
+}
+
+function attribution(t) {
+  return html`<p>${t.count} counted · Family ${money(t.familyPaise)} · Other or unverified ${money(t.unattributedPaise)}</p>`
+}
+
+export function scopePanel({analysis:a}) {
+  const {checks:x} = a
+  return html`<div class="trace">
+    <b>${x.rawRows} credit rows accounted for</b>
+    <p>${x.counted} counted once + ${x.duplicateRows} repeat copies + ${x.withheldRows} withheld for conflict + ${x.excludedRows} outside scope.</p>
+  </div>
+  ${[a.flagged,a.unflagged].map((t,i)=>html`<section class="record">
+    <h3>${i?'Unflagged':'Flagged'} · ${money(t.ledgerPaise)}</h3>
+    ${attribution(t)}${refs(t.sources)}
+  </section>`)}
+  <h3>Supplied flags</h3>
+  ${a.flags.map(f=>html`<section class="record">
+    <b>${f.transactionId} · ${f.status}</b>${refs(f.sources)}
+  </section>`)}`
+}
+
+function inspectPanel(c, name) {
+  const {data} = c
+  const panel = panels[name]
+  const {from,to,caseId} = data.packet
+  open('Case '+c.slot+' · '+panel.label,html`
+    <small>${caseId} · ${from} to ${to}</small>
+    ${data.report.partial?html`<p role="alert">Partial total. Conflicting duplicates are withheld.</p>`:''}
+    ${panel.draw(data)}`)
+  // References inside a drilldown always belong to that panel's own snapshot.
+  for (const group of inspector.querySelectorAll('.refs')) {
+    const detail = document.createElement('div')
+    group.after(detail)
+    group.onclick = event => {
+      const button = event.target.closest('button[data-source]')
+      if (!button) return
+      const expanded = button.getAttribute('aria-expanded')==='true'
+      for (const sibling of group.children) sibling.setAttribute('aria-expanded','false')
+      button.setAttribute('aria-expanded',String(!expanded))
+      detail.innerHTML = expanded ? '' : sourceRecord(data,button.dataset.source).value
+    }
+  }
+}
+
 function outcome(c) {
   const {packet,report,preview} = c.data
   const top = preview?.action || report.actions[0]
@@ -406,6 +464,7 @@ function outcome(c) {
       ${rest.length?html`<details><summary>More actions</summary>${rest.map(item=>html`<p>${item.text}</p>${refs(item.sources)}`)}</details>`:''}
     </div>`:''}
     ${report.partial || report.missingFlags.length ? extras(c.data):''}
+    ${analysisMenu(c.data)}
     ${ledger(c)}
     ${report.partial || report.missingFlags.length ? '':extras(c.data)}
     ${controls(c)}`
@@ -573,6 +632,7 @@ function setup(c) {
     const {act,example,trace:index,source} = button.dataset
     const data = c.data
     if (example) return sample(c,example)
+    if (button.dataset.panel) return inspectPanel(c,button.dataset.panel)
     if (source) return open('Case '+c.slot+' · Source',sourceRecord(data,source))
     if (index !== undefined) {
       const t = data.report.transfers[index]

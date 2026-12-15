@@ -118,3 +118,27 @@ test('run costs distinguish zero wait from unavailable telemetry', () => {
   assert.match(done,/Approval wait<\/dt><dd>0s/)
   assert.match(show({status:'unavailable'}),/Do not resubmit/)
 })
+
+import {analyze} from '../src/bank/analysis.ts'
+import {analysisMenu, scopePanel} from '../public/bank/app.js'
+
+function snapshot(packet) {
+  const report = review(packet)
+  return {packet, report, analysis:analyze(packet,report)}
+}
+
+test('flag scope separates records outside the alert, conflicting rows and absent IDs', () => {
+  assert.equal(analysisMenu({}), '')
+  const packet = sample('conflict')
+  packet.flaggedIds.shift()
+  packet.flaggedIds.push('T5')
+  const data = snapshot(packet)
+  const scope = scopePanel(data).value
+  assert.match(analysisMenu(data).value,/data-panel="scope"/)
+  assert.match(scope,/5 credit rows accounted for/)
+  assert.match(scope,/2 withheld for conflict/)
+  assert.match(scope,/Unflagged · ₹40,000.00/)
+  assert.match(scope,/T4 · withheld/)
+  assert.match(scope,/T5 · missing/)
+  assert.match(scope,/data-source="\/flaggedIds\/3"/)
+})
