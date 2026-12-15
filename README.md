@@ -46,7 +46,7 @@ For a rehearsal without Ollama or TrueForge, run `npm start` and open [port 4280
 4. In TrueForge, choose **Approve once** for the exact filing or choose **Deny** followed by **Submit**. Keep automatic approval disabled. Try approving A and denying B. A denial must leave that report unfiled.
 5. Use **Refresh** again. For an approved filing, verify the report ID, receipt ID, proposal ID, digest and status. Compare the agent’s summary against the cited records. Elapsed time includes human review. Token counts appear when the host supplies them.
 
-If a launch, decision or filing is unconfirmed, inspect the original session and refresh its receipt. Do not resubmit the packet to recover a lost response. A preview, approval or model message alone cannot confirm a filing. If the summary is missing or disagrees with the checked report, use the original rows and tool trace to investigate.
+If the initial upload returns no handle, use **Retry case** in the same tab with the unchanged draft and register. Once a handle exists, inspect the original session and refresh its receipt. Never repeat a decision or upload a fresh copy to recover that case. A preview, approval or model message alone cannot confirm a filing. If the summary is missing or disagrees with the checked report, use the original rows and tool trace to investigate.
 
 ## Check the bank examples
 
@@ -71,6 +71,8 @@ The family subtotal requires one owner and one qualifying relationship on the bo
 
 ## What the bank agent can do
 
+Check the header before loading a packet. **TrueForge · Ollama** uses the local model. **TrueForge · Gateway** routes model requests through the configured hosted provider. The final label on the bank desk identifies the evidence engine. **Local rehearsal · No AI** simulates review without a model.
+
 Each live case has its own TrueForge session and MCP connection with a random bearer credential. The local desk displays the source packet. The model receives structured evidence without raw customer assertion text.
 
 | MCP tool | Reviewer check |
@@ -83,7 +85,7 @@ Each live case has its own TrueForge session and MCP connection with a random be
 
 The preview says **documented** when only a review of documented links remains. Any exception leads to **unresolved**. An analyst may approve either status. A **pending** receipt means the register has no recorded decision. **Denied** leaves the report unfiled. Invalid input stops before a proposal is created.
 
-The [register](src/bank/store.ts) stores the packet and preview separately from filings. It binds the selected action and report to the original input digest. Repeating a successful submission with the same proposal returns the existing receipt. An intentional new upload gets its own handle. If a response is lost, retry the unchanged draft in the same tab. The saved request key recovers the original case. Editing or replacing the draft starts a new submission.
+The [register](src/bank/store.ts) stores the packet and preview separately from filings. It binds the selected action and report to the original input digest. Repeating a successful submission with the same proposal returns the existing receipt. An intentional new upload gets its own handle. A retry after a lost upload response reuses the saved request key to recover the original case. Editing or replacing the draft starts a new submission.
 
 The live register persists in local SQLite under `.live/`. Treat that directory as private. The desk checks TrueForge’s native approval against the specific proposal before filing. Connector access ends after one hour or a server restart. Use this demo only on a trusted machine on loopback.
 
@@ -91,6 +93,9 @@ The live register persists in local SQLite under `.live/`. Treat that directory 
 
 | Question | How to check |
 | --- | --- |
+| Will this packet load? | Use **Check input without starting a case** or the [offline validator](docs/bank-contract.md). |
+| What changed between packets? | Run A and B, then choose **Reconcile revisions** or use the [offline comparison](docs/bank-diff.md). Compare the ledger and attributed amounts separately. |
+| How can another tool check a receipt? | Use the [local bank client](docs/bank-client.md) with the original input bytes. |
 | What did the alert cover? | [Reconcile flagged and other credits](docs/bank-analysis.md). Inspect daily activity, sender shares and dated evidence gaps. |
 | Which link changes the finding? | [Test an evidence omission](docs/bank-sensitivity.md). This read-only comparison leaves the approved record intact. |
 | Is the saved file the one I approved? | [Verify an export](docs/bank-verification.md) with the original packet and a separately retained digest. |
@@ -100,7 +105,13 @@ The live register persists in local SQLite under `.live/`. Treat that directory 
 
 [Embedded Rust evidence backend and component roadmap](docs/bank-ontology.md)
 
-`npm run score` runs [29 bank cases](eval/bank-cases.ts), [25 CreditMatch cases](eval/cases.js) and [15 LoanLens cases](eval/dossiers.js). The [bank scorer](eval/bank-score.ts) checks 24 valid cases and five expected intake failures. It compares evidence links, follow-up actions and sources, exact paise, unsupported attributions, unexpected writes and receipt consistency on retry. It uses disposable in-memory SQLite registers.
+`npm run score` runs [29 bank cases](eval/bank-cases.ts), [eight additional frozen cases](eval/holdout/README.md), [25 CreditMatch cases](eval/cases.js) and [15 LoanLens cases](eval/dossiers.js). The [bank scorer](eval/bank-score.ts) checks 24 valid cases and five expected intake failures. It compares evidence links, follow-up actions and sources, exact paise, unsupported attributions, unexpected writes and receipt consistency on retry. It uses disposable in-memory SQLite registers.
+
+The additional cases include seven valid packets and one invalid amount. H1 and H7 have published keys and now serve as regression tests. To regrade the saved two-case rehearsal separately, run the command below. It reads earlier answers without starting an agent.
+
+```sh
+node eval/holdout/grade.ts --keys blind/keys/ --results eval/holdout/blind/first-attempt/results.json
+```
 
 `npm test` runs local Node and Python tests. These checks use no model inference. `npm run benchmark` compares [three information conditions on paired synthetic packets](docs/bank-benchmark.md). To grade completed TrueForge turns, use the [read-only live scorer](docs/bank-live.md) with native decisions and distinct handles. The observer includes failed attempts and reports processing and review time separately.
 
