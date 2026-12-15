@@ -37,6 +37,37 @@ function flagCoverage(packet: Packet, report: Report) {
   });
 }
 
+function rowControls(packet: Packet, report: Report) {
+  const unseen = new Map(packet.credits.map(c => [c.rowId, c.transactionId]));
+  const flags = new Set(packet.flaggedIds);
+  const transactionIds = new Set<string>();
+  function reconcile(transactionId: string, creditIds: string[]) {
+    if (!creditIds.length) throw new Error('Missing source rows.');
+    for (const rowId of creditIds) {
+      if (unseen.get(rowId) !== transactionId) throw new Error('Credit row reused or assigned to a different transfer.');
+      unseen.delete(rowId);
+    }
+  }
+  let duplicateRows = 0;
+  let withheldRows = 0;
+  let excludedRows = 0;
+  for (const t of report.transfers) {
+    if (transactionIds.has(t.transactionId) || t.flagged !== flags.has(t.transactionId)) {
+      throw new Error('Inconsistent transfer grouping or alert membership.');
+    }
+    transactionIds.add(t.transactionId);
+    reconcile(t.transactionId, t.creditIds);
+    duplicateRows += t.creditIds.length - 1;
+  }
+  for (const issue of report.exclusions) {
+    reconcile(issue.transactionId, issue.creditIds);
+    if (issue.reason === 'conflicting_duplicate') withheldRows += issue.creditIds.length;
+    else excludedRows += issue.creditIds.length;
+  }
+  if (unseen.size || report.partial !== (withheldRows > 0)) throw new Error('Incomplete credit accounting.');
+  return { rawRows: packet.credits.length, counted: report.transfers.length, duplicateRows, withheldRows, excludedRows };
+}
+
 // Analytics project the validated case report. They never reclassify a transfer.
 export function analyze(packet: Packet, report: Report) {
   const { transfers } = report;
@@ -47,5 +78,5 @@ export function analyze(packet: Packet, report: Report) {
       throw new Error('Alert totals do not reconcile with the ledger.');
     }
   }
-  return { flagged, unflagged, flags: flagCoverage(packet, report) };
+  return { flagged, unflagged, checks: rowControls(packet, report), flags: flagCoverage(packet, report) };
 }

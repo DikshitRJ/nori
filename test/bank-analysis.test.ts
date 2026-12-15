@@ -53,3 +53,23 @@ test('each supplied flag has one status and a pointer even when excluded rows sh
   assert.equal(a.flagged.ledgerPaise, 101);
   assert.equal(a.unflagged.ledgerPaise, 0);
 });
+
+test('row controls account for every imported row exactly once across all four destinations', () => {
+  const a = run({ credits: [c1, c2, { ...c1, rowId: 'repeat' }, { ...c2, rowId: 'conflict', paise: 1 },
+    { ...c1, rowId: 'other', recipientId: 'OTHER' }, { ...c2, rowId: 'old', date: '2026-01-31' }] });
+  assert.deepEqual(a.checks, { rawRows: 6, counted: 1, duplicateRows: 1, withheldRows: 2, excludedRows: 2 });
+  assert.deepEqual(run({ credits: [] }).checks,
+    { rawRows: 0, counted: 0, duplicateRows: 0, withheldRows: 0, excludedRows: 0 });
+});
+
+test('offsetting row reuse and lost flags cannot hide behind correct ledger totals', () => {
+  for (const mutate of [
+    (t: ReturnType<typeof review>['transfers'][number]) => { t.creditIds = ['C2']; },
+    (t: ReturnType<typeof review>['transfers'][number]) => { t.creditIds = ['C1', 'C1']; },
+    (t: ReturnType<typeof review>['transfers'][number]) => { t.flagged = false; },
+  ]) {
+    const report = review(sample);
+    mutate(report.transfers[0]);
+    assert.throws(() => analyze(sample, report), /Credit row|alert membership/);
+  }
+});
