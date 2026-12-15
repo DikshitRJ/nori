@@ -225,3 +225,55 @@ root.addEventListener('click', e => {
     active.view = await request('/api/cases/' + encodeURIComponent(active.view.caseId))
   }, 'Reading the local register…')
 })
+
+const labels = {
+  verified:'Verified', duplicate:'Duplicate', contested:'Contested', missing_reference:'Missing ref.',
+  outside_coverage:'Outside dates', reversed:'Reversal', ambiguous:'Ambiguous',
+  not_found:'Not found', conflict:'Conflict'
+}
+
+function evidence(row) {
+  return html`
+    <div class="source">
+      <b>${row.id} · ${row.kind || 'Claim'}</b>
+      <span>${row.date}</span><code>${row.ref ?? 'No reference'}</code>
+      <b>${money(row.paise)}</b>
+    </div>`
+}
+
+function claimLine(row, batch, expanded) {
+  const original = batch.claims.find(claim => claim.id === row.id)
+  const bank = row.bankIds.map(id => batch.bank.find(item => item.id === id))
+  return html`
+    <details class="claim" ${expanded ? 'open' : ''}>
+      <summary>
+        <span class="identity"><b>${row.id}</b><span class="muted">${row.registration}</span></span>
+        <span class="claim-amount">${money(row.paise)}</span>
+        <span class="muted bank-ref">${row.bankIds.join(', ') || 'No row'}</span>
+        <span class="flag ${row.status === 'verified' ? 'ok' : ''}">${labels[row.status]}</span>
+      </summary>
+      <div class="proof">
+        <p>${row.reason}</p>
+        ${evidence(original)}
+        ${bank.map(evidence)}
+        ${row.deltaPaise !== undefined ? html`<p class="delta">
+          ${original.id} − ${bank[0].id} = ${money(original.paise)} − ${money(bank[0].paise)}
+          = ${row.deltaPaise > 0 ? '+' : ''}${money(row.deltaPaise)}
+        </p>` : ''}
+      </div>
+    </details>`
+}
+
+function claims({batch, view}) {
+  const {rows} = view.report
+  const first = rows.find(row => row.status !== 'verified') || rows[0]
+  return html`<section class="card">
+    <div class="pad"><h2>Claim review</h2>
+      <p class="muted">Open a claim to compare its source rows.</p>
+    </div>
+    <div class="head" aria-hidden="true">
+      <span>Claim / Reg.</span><span>Amount</span><span>Bank rows</span><span>Decision</span>
+    </div>
+    ${rows.map(row => claimLine(row, batch, row.id === first.id))}
+  </section>`
+}
