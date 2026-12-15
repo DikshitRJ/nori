@@ -64,3 +64,81 @@ document.querySelectorAll('[data-slot]').forEach(btn => {
     show(cases[current])
   })
 })
+
+function editor(active) {
+  return html`
+    <div class="grid">
+      <section class="card pad stack">
+        <div class="between">
+          <h2><label for="batch">Batch input</label></h2>
+          <span class="muted filename">${active.name || 'Paste a JSON object'}</span>
+        </div>
+        <textarea id="batch" spellcheck="false" autocomplete="off"
+          aria-describedby="schema" placeholder="Load an example or paste your synthetic JSON here.">${active.draft}</textarea>
+        <div class="between">
+          <span class="muted">INR · Integer paise</span>
+          <div class="actions">
+            ${active.view ? html`<button data-act="back">Last result</button>` : ''}
+            <button class="primary" data-act="submit">Reconcile batch <span aria-hidden="true">→</span></button>
+          </div>
+        </div>
+      </section>
+      <aside class="stack">
+        <section class="card pad stack">
+          <h2>Load synthetic data</h2>
+          <button class="drop" data-act="choose">
+            <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true" fill="none"
+              stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 15V3M6 9l6-6 6 6M4 14v6h16v-6"/>
+            </svg>
+            Drop a JSON file or browse
+          </button>
+          <input type="file" id="file" accept=".json,application/json" hidden>
+          <div class="sample-list">
+          ${Object.entries(samples).map(([key,[name,help]]) => html`
+            <button class="sample" data-sample="${key}">
+              <span>${name}<small>${help}</small></span><span aria-hidden="true">↗</span>
+            </button>`)}
+          </div>
+        </section>
+        <section class="card pad">
+          <h3>Input format</h3>
+          <p id="schema" class="muted">One account, 1–30 claims and up to 30 bank rows. Use unique IDs, ISO dates and 12-digit references as text. A claim can have a null reference. Use CREDIT or REVERSAL for bank rows.</p>
+        </section>
+      </aside>
+    </div>`
+}
+
+function loadSample(active, key) {
+  run(active, async () => {
+    const sample = await request('/examples/' + key + '.json')
+    active.draft = JSON.stringify(sample, null, 2)
+    active.name = key + '.json'
+  })
+}
+
+root.addEventListener('input', e => {
+  if (e.target.id !== 'batch') return
+  const active = cases[current]
+  active.draft = e.target.value
+  active.name = 'Edited batch'
+  root.querySelector('.filename').textContent = active.name
+})
+
+root.addEventListener('click', e => {
+  const button = e.target.closest('button')
+  if (!button) return
+  const active = cases[current]
+  const {sample, act} = button.dataset
+  if (sample) return loadSample(active, sample)
+  if (act === 'choose') return root.querySelector('#file').click()
+  if (act === 'back' || act === 'edit') {
+    active.error = ''
+    active.editing = act === 'edit'
+    show(active)
+    root.focus()
+  }
+})
+
+loadSample(cases[0], 'ordinary')
+loadSample(cases[1], 'contested')
