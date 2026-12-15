@@ -32,7 +32,7 @@
 <li><b>Earlier live Gateway rehearsal:</b> ordinary case approved and filed (11,450 input / 386 output tokens); hard same-name case denied, nothing filed (11,079 / 371 tokens). About $0.013 per case, estimated at Haiku 4.5 list price ($1/M input, $5/M output).</li>
 </ul>
 <!-- LIVE_RESULTS -->
-<p class="live"><b>Live run, 16 Dec 2026:</b> [placeholder: results of this morning's live TrueForge runs to be inserted here]</p>
+<p class="live"><b>Live run, 16 Dec 2026</b> (Windows laptop, TrueForge 0.189.0, Claude Haiku 4.5 via Gateway, TypeScript backend, commit a5e2cc8): <b>8/8 live TrueForge sessions correct.</b> 5 approved → filed, receipt read back and verified; 3 denied → no filing. The model's final text matched the canonical report in 8/8. Cases: 3 public samples, 2 repeats and 3 new judge-style inputs not used in development (changed amounts and dates; expired ownership; flagged ID absent). Tokens: 90,654 input / 3,051 output in total, about 11,300 / 380 per case, ≈ $0.013 per case estimated at Haiku 4.5 list price. 7–8 s per case excluding human approval time. This is a small sample. Details: <a href="https://github.com/rizamohamedt/nori/blob/main/docs/finale/live-results.md">docs/finale/live-results.md</a>.</p>
 
 <h2>Models used</h2>
 <p><b>Claude Haiku 4.5</b> (<code>tfy-managed/claude-haiku-4-5-20251001</code>) through TrueFoundry Gateway is the selected model and the only model in the demo. <b>Qwen3.5 9B</b> (Q4_K_M) via local Ollama is an optional alternative, not used in the demo. No other model is used at runtime; tests and benchmarks make no model calls.</p>
