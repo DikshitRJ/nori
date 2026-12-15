@@ -116,3 +116,14 @@ test('approval is final and repeated submission returns the same receipt', t => 
   assert.deepEqual(store.submit(handle, proposalId), receipt)
   assert.deepEqual(store.view(handle).receipt, receipt)
 })
+
+test('a packet saved with a UTF-8 byte order mark loads, previews and files', t => {
+  const store = createBankStore()
+  t.after(() => store.close())
+  const handle = store.load('﻿' + ordinary)
+  const { report } = store.view(handle)
+  assert.equal(report.ledgerPaise, 16000000)
+  assert.equal(report.familyPaise, 16000000)
+  const preview = store.preview(handle, report.actions[0].id)
+  assert.equal(store.submit(handle, preview.proposalId).applied, true)
+})

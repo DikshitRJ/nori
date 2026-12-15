@@ -83,7 +83,7 @@ function readFile(c, file) {
   return perform(c,'Reading file…', async () => {
     if (!file || !/\.json$/i.test(file.name)) throw new Error('Choose one synthetic JSON file.')
     if (file.size > limit) throw new Error('The file exceeds 128 KiB.')
-    const raw = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await file.arrayBuffer())
+    const raw = new TextDecoder('utf-8',{fatal:true,ignoreBOM:false}).decode(await file.arrayBuffer())
     setDraft(c,raw,file.name)
   })
 }
