@@ -199,10 +199,11 @@ function results(active) {
         <button data-act="refresh">Refresh register</button>
       </div>
     </div>
+    ${view.live ? handoff(active) : ''}
     ${totals(view)}
     <div class="grid">
       <div class="stack">${claims(active)}${statement(active)}</div>
-      <aside class="stack">${register(active)}${handoff(active)}</aside>
+      <aside class="stack">${register(active)}${view.live ? '' : handoff(active)}</aside>
     </div>`
 }
 
@@ -350,16 +351,19 @@ root.addEventListener('click', e => {
 function handoff({view}) {
   const {live, agentUrl, instruction} = view
   const link = live && typeof agentUrl === 'string' && /^https?:\/\//i.test(agentUrl)
+  const prompt = html`<div id="instruction" tabindex="0">${instruction}</div>`
   return html`<section class="card pad stack handoff">
-    <h2>TrueForge handoff</h2>
-    <p class="muted">${live
-      ? 'Start a separate TrueForge session for this case. Paste the full instruction there. The results here come from local matching rules.'
-      : 'Preview only. This local server is in rehearsal mode. Start the live server and reload the batch to get a connected case ID.'}</p>
-    <div id="instruction" tabindex="0">${instruction}</div>
-    <div class="actions">
-      <button data-act="copy">Copy instruction</button>
-      ${link ? html`<a href="${agentUrl}" target="_blank" rel="noopener noreferrer">Open TrueForge ↗</a>` : ''}
+    <div class="between">
+      <h2>TrueForge handoff</h2>
+      <div class="actions">
+        <button class="${live ? 'primary' : ''}" data-act="copy">Copy instruction</button>
+        ${link ? html`<a href="${agentUrl}" target="_blank" rel="noopener noreferrer">Open TrueForge ↗</a>` : ''}
+      </div>
     </div>
+    <p class="muted">${live
+      ? 'Paste the instruction into a new session. These local results use deterministic rules. Approve actions only inside TrueForge.'
+      : 'Preview only. This local server is in rehearsal mode. Start the live server and reload the batch to get a connected case ID.'}</p>
+    ${live ? html`<details><summary>Show instruction and case ID</summary>${prompt}</details>` : prompt}
     <p role="status" id="copied"></p>
   </section>`
 }
@@ -372,6 +376,8 @@ root.addEventListener('click', async e => {
     feedback.textContent = 'Instruction and case ID copied.'
   } catch {
     if (!feedback.isConnected) return
+    const parent = document.querySelector('#instruction').closest('details')
+    if (parent) parent.open = true
     const range = document.createRange()
     range.selectNodeContents(document.querySelector('#instruction'))
     const selection = window.getSelection()

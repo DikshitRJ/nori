@@ -127,3 +127,6 @@ details[open] > summary::after { transform:rotate(225deg) }
   .source > :nth-child(even) { text-align:right }
   .statement-body { padding:0 16px 14px }
 }
+.handoff summary { list-style:none; color:var(--accent); font-size:.85rem; font-weight:600; display:flex; align-items:center; gap:10px }
+.handoff details[open] summary { margin-bottom:10px }
+.handoff:has(details) { gap:7px; padding-block:14px }
