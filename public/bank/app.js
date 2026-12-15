@@ -389,6 +389,7 @@ const panels = {
   scope: { label:'Flag scope', draw:scopePanel },
   senders: { label:'Senders', draw:senderPanel },
   days: { label:'By day', draw:dayPanel },
+  requests: { label:'Follow-ups', draw:requestsPanel },
 }
 
 export function analysisMenu(data) {
@@ -446,6 +447,20 @@ export function senderPanel({analysis:{senders,collisions}}) {
           <small>${owner.dates.join(', ')}</small>${refs(owner.sources)}`)}
       </details>`:''}
     </section>`)}`
+}
+
+export function requestsPanel({analysis:{requests},report}) {
+  return html`<p>Read-only checklist for the analyst. Follow-ups apply to the listed records and dates. Nothing is sent to the customer.</p>
+    ${report.actions.map(action=>{
+      const rows = requests.filter(item=>item.reason===action.id)
+      return html`<section class="record">
+        <h3>${action.text}</h3>
+        ${rows.length ? rows.map(row=>html`
+          <p><b>${row.senderId}${row.personId ? ' · '+row.personId:''} · ${money(row.paise)}</b></p>
+          <small>${verdicts[row.reason]} · ${row.dates.join(', ')}</small>
+          ${refs(row.sources)}`) : refs(action.sources)}
+      </section>`
+    })}`
 }
 
 export function dayPanel({analysis:{days}}) {

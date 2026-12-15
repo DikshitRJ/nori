@@ -179,3 +179,15 @@ test('dated owner drilldown omits disputed bookings from both owner amounts', ()
   assert.match(markup,/P2 · ₹40,000.00/)
   assert.doesNotMatch(markup,/2026-12-10/)
 })
+
+import {requestsPanel} from '../public/bank/app.js'
+
+test('analyst checklist preserves issue priority and cites missing flags without pricing them', () => {
+  const packet = sample('decoy')
+  packet.flaggedIds.push('T5')
+  const markup = requestsPanel(snapshot(packet)).value
+  assert.match(markup,/absent flagged IDs[\s\S]*?\/flaggedIds\/4[\s\S]*?AC2 · ₹40,000.00/)
+  assert.match(markup,/Owner missing · 2026-12-15/)
+  assert.equal(markup.match(/₹/g).length,1)
+  assert.doesNotMatch(markup,/data-act=|href=/)
+})
