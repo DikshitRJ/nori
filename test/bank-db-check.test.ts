@@ -59,3 +59,25 @@ test('offline checks never create, migrate or repair a file, and failures omit t
   assert.deepEqual(readFileSync(path), before);
   db.close();
 });
+
+test('a separately retained register fingerprint detects an older but valid backup', t => {
+  const path = filename(t);
+  const store = createBankStore(path);
+  try {
+    const handle = store.load(source);
+    const before = checkRegister(path);
+    const { proposalId } = store.preview(handle, 'review');
+    store.submit(handle, proposalId);
+    const after = checkRegister(path);
+    assert.notEqual(before.fingerprint, after.fingerprint);
+    store.submit(handle, proposalId);
+    assert.deepEqual(checkRegister(path, after.fingerprint), after);
+    const run = (...args: string[]) => spawnSync(process.execPath, [command, path, ...args], { encoding: 'utf8' });
+    assert.equal(JSON.parse(run('--fingerprint').stdout).fingerprint, after.fingerprint);
+    assert.equal(run('--expect', after.fingerprint).status, 0);
+    assert.equal(run('--expect', before.fingerprint).status, 1);
+    assert.equal(run('--expect', 'invalid').status, 2);
+  } finally {
+    store.close();
+  }
+});
