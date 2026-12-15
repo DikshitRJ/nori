@@ -187,3 +187,15 @@ test('unused evidence distinguishes wrong targets from past, future and interven
   assert.equal(JSON.stringify(a.coverage).includes('Unverified'), false);
   assert.deepEqual(a.coverage, run({ credits, evidence: evidence.toReversed() }).coverage);
 });
+
+test('counted values tie back to the original bookings even when offsetting errors leave totals unchanged', () => {
+  const packet = { ...sample, credits: [c1, { ...c2, senderId: 'S' }] };
+  const report = review(packet);
+  report.transfers[0].paise--;
+  report.transfers[1].paise++;
+  assert.throws(() => analyze(packet, report), /source or alert scope/);
+  for (const patch of [{ date: span.to }, { senderId: 'B' }, { recipientId: 'OTHER' }]) {
+    const stale = { ...sample, credits: [{ ...c1, ...patch }, c2] };
+    assert.throws(() => analyze(stale, review(sample)), /source or alert scope/);
+  }
+});

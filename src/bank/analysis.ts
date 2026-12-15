@@ -38,13 +38,18 @@ function flagCoverage(packet: Packet, report: Report) {
 }
 
 function rowControls(packet: Packet, report: Report) {
-  const unseen = new Map(packet.credits.map(c => [c.rowId, c.transactionId]));
+  const unseen = new Map(packet.credits.map(c => [c.rowId, c]));
   const flags = new Set(packet.flaggedIds);
   const transactionIds = new Set<string>();
-  function reconcile(transactionId: string, creditIds: string[]) {
+  function reconcile(transactionId: string, creditIds: string[], counted?: Transfer) {
     if (!creditIds.length) throw new Error('Missing source rows.');
     for (const rowId of creditIds) {
-      if (unseen.get(rowId) !== transactionId) throw new Error('Credit row reused or assigned to a different transfer.');
+      const row = unseen.get(rowId);
+      if (row?.transactionId !== transactionId) throw new Error('Credit row reused or assigned to a different transfer.');
+      if (counted && (row.recipientId !== packet.recipientId || row.date < packet.from || row.date > packet.to ||
+          row.senderId !== counted.senderId || row.date !== counted.date || row.paise !== counted.paise)) {
+        throw new Error('Counted booking differs from the source or alert scope.');
+      }
       unseen.delete(rowId);
     }
   }
@@ -56,7 +61,7 @@ function rowControls(packet: Packet, report: Report) {
       throw new Error('Inconsistent transfer grouping or alert membership.');
     }
     transactionIds.add(t.transactionId);
-    reconcile(t.transactionId, t.creditIds);
+    reconcile(t.transactionId, t.creditIds, t);
     duplicateRows += t.creditIds.length - 1;
   }
   for (const issue of report.exclusions) {
@@ -175,6 +180,7 @@ function unusedCoverage(packet: Packet, report: Report) {
 // Analytics project the validated case report. They never reclassify a transfer.
 export function analyze(packet: Packet, report: Report) {
   const { transfers } = report;
+  const checks = rowControls(packet, report);
   const flagged = totals(transfers.filter(t => t.flagged));
   const unflagged = totals(transfers.filter(t => !t.flagged));
   for (const key of ['ledgerPaise', 'familyPaise', 'unattributedPaise'] as const) {
@@ -182,5 +188,13 @@ export function analyze(packet: Packet, report: Report) {
       throw new Error('Alert totals do not reconcile with the ledger.');
     }
   }
-  return { flagged, unflagged, coverage: unusedCoverage(packet, report), requests: evidenceRequests(report), collisions: nameCollisions(packet, transfers), days: dailyActivity(transfers), senders: senderExposure(report), checks: rowControls(packet, report), flags: flagCoverage(packet, report) };
+  return {
+    checks, flagged, unflagged,
+    flags: flagCoverage(packet, report),
+    senders: senderExposure(report),
+    days: dailyActivity(transfers),
+    collisions: nameCollisions(packet, transfers),
+    requests: evidenceRequests(report),
+    coverage: unusedCoverage(packet, report),
+  };
 }
