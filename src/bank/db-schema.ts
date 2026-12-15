@@ -38,6 +38,14 @@ function checkSchema(db: DatabaseSync, expected: string[]) {
   if (db.prepare('PRAGMA foreign_key_check').get()) throw new Error('Orphaned bank register rows.');
 }
 
+export function checkCurrentSchema(db: DatabaseSync) {
+  if (db.prepare('PRAGMA application_id').get()?.application_id !== applicationId ||
+      db.prepare('PRAGMA user_version').get()?.user_version !== version) {
+    throw new Error('A current bank register is required.');
+  }
+  checkSchema(db, [...tables, events]);
+}
+
 // Called in a single immediate transaction, including initial schema creation.
 export function initialize(db: DatabaseSync, importCase: (handle: string) => void) {
   const marker = db.prepare('PRAGMA application_id').get()?.application_id;

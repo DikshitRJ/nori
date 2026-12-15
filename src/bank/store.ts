@@ -85,6 +85,57 @@ function receiptFor(p: Preview, receiptId: string, reportId: string): Receipt {
   };
 }
 
+function snapshot(db: DatabaseSync, handle: string): Snapshot {
+  const row = db.prepare(`SELECT p.*, q.preview, q.denied, f.proposal, f.receipt, f.report AS filed
+    FROM packets p LEFT JOIN proposals q USING(handle)
+    LEFT JOIN filings f USING(handle) WHERE handle = ?`).get(handle);
+  if (!row) throw new ToolError('Unknown bank case.');
+  checkedId(handle);
+  if (sha(String(row.source)) !== row.digest) throw new ToolError('Case digest mismatch.');
+  // Rebuild from the validated original rather than trusting stored totals
+  // or recommendations when the reviewer next opens an unfiled case.
+  let packet: Packet;
+  try {
+    packet = parsePacket(String(row.source));
+  } catch {
+    throw new ToolError('Stored packet is invalid.');
+  }
+  const report = review(packet);
+  if (JSON.stringify(report) !== row.report) throw new ToolError('Report does not match the input evidence.');
+  if (row.preview !== null && row.denied !== 0 && row.denied !== 1) {
+    throw new ToolError('Invalid proposal decision.');
+  }
+  const snapshot: Snapshot = {
+    handle, digest: String(row.digest), packet, report, preview: null,
+    receipt: { applied: false, status: row.denied ? 'denied' : 'pending' },
+  };
+  if (row.preview !== null) snapshot.preview = checkedPreview(snapshot, row.preview);
+  const p = snapshot.preview;
+  if (p?.proposalId === handle) throw new ToolError('Ambiguous bank record identifiers.');
+  if (row.receipt !== null) {
+    if (!p || row.denied !== 0 || row.proposal !== p.proposalId || sha(String(row.filed)) !== p.reportDigest) {
+      throw new ToolError('Filing unconfirmed. Check stored report and receipt.');
+    }
+    const { receiptId, reportId } = readObject(row.receipt);
+    if (new Set([handle, p.proposalId, receiptId, reportId]).size !== 4) {
+      throw new ToolError('Ambiguous bank record identifiers.');
+    }
+    snapshot.receipt = receiptFor(p, checkedId(receiptId), checkedId(reportId));
+    if (JSON.stringify(snapshot.receipt) !== row.receipt) {
+      throw new ToolError('Receipt differs from the proposed filing.');
+    }
+  }
+  return snapshot;
+}
+
+// Take one consistent SQLite snapshot across both the register and its
+// history. Writers already hold the immediate transaction.
+export function verifiedCase(db: DatabaseSync, handle: string) {
+  if (!db.isTransaction) throw new Error('Use a read transaction to check the complete record.');
+  const current = snapshot(db, handle);
+  return { snapshot: current, entries: verifyHistory(db, current) };
+}
+
 // Snapshots and proposals are private staging data. Only the filings table
 // represents a consequential change to the mock register.
 export function createBankStore(path = ':memory:', now = Date.now) {
@@ -92,7 +143,7 @@ export function createBankStore(path = ':memory:', now = Date.now) {
   try {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000; PRAGMA synchronous = FULL;');
     atomic(() => initialize(db, handle => {
-      append(db, snapshot(handle), clock(now), undefined, true);
+      append(db, snapshot(db, handle), clock(now), undefined, true);
     }));
   } catch (error) {
     db.close();
@@ -118,71 +169,18 @@ export function createBankStore(path = ':memory:', now = Date.now) {
     return atomic(() => {
       expectOne(db.prepare('INSERT INTO packets VALUES (?, ?, ?, ?)')
         .run(handle, sha(source), source, JSON.stringify(report)));
-      append(db, snapshot(handle), clock(now));
+      append(db, snapshot(db, handle), clock(now));
       return handle;
     });
   }
 
-  function snapshot(handle: string): Snapshot {
-    const row = db.prepare(`SELECT p.*, q.preview, q.denied, f.proposal, f.receipt, f.report AS filed
-      FROM packets p LEFT JOIN proposals q USING(handle)
-      LEFT JOIN filings f USING(handle) WHERE handle = ?`).get(handle);
-    if (!row) throw new ToolError('Unknown bank case.');
-    checkedId(handle);
-    if (sha(String(row.source)) !== row.digest) throw new ToolError('Case digest mismatch.');
-    // Rebuild from the validated original rather than trusting stored totals
-    // or recommendations when the reviewer next opens an unfiled case.
-    let packet: Packet;
-    try {
-      packet = parsePacket(String(row.source));
-    } catch {
-      throw new ToolError('Stored packet is invalid.');
-    }
-    const report = review(packet);
-    if (JSON.stringify(report) !== row.report) throw new ToolError('Report does not match the input evidence.');
-    if (row.preview !== null && row.denied !== 0 && row.denied !== 1) {
-      throw new ToolError('Invalid proposal decision.');
-    }
-    const snapshot: Snapshot = {
-      handle, digest: String(row.digest), packet, report, preview: null,
-      receipt: { applied: false, status: row.denied ? 'denied' : 'pending' },
-    };
-    if (row.preview !== null) snapshot.preview = checkedPreview(snapshot, row.preview);
-    const p = snapshot.preview;
-    if (p?.proposalId === handle) throw new ToolError('Ambiguous bank record identifiers.');
-    if (row.receipt !== null) {
-      if (!p || row.denied !== 0 || row.proposal !== p.proposalId || sha(String(row.filed)) !== p.reportDigest) {
-        throw new ToolError('Filing unconfirmed. Check stored report and receipt.');
-      }
-      const { receiptId, reportId } = readObject(row.receipt);
-      if (new Set([handle, p.proposalId, receiptId, reportId]).size !== 4) {
-        throw new ToolError('Ambiguous bank record identifiers.');
-      }
-      snapshot.receipt = receiptFor(p, checkedId(receiptId), checkedId(reportId));
-      if (JSON.stringify(snapshot.receipt) !== row.receipt) {
-        throw new ToolError('Receipt differs from the proposed filing.');
-      }
-    }
-    return snapshot;
-  }
-
-  // Take one consistent SQLite snapshot across both the register and its
-  // history. Writers already hold the immediate transaction.
-  function read(handle: string) {
-    const current = snapshot(handle);
-    return { current, entries: verifyHistory(db, current) };
-  }
-
   function inspect(handle: string) {
-    return atomic(() => {
-      const { current, entries } = read(handle);
-      return { snapshot: current, entries };
-    }, true);
+    return atomic(() => verifiedCase(db, handle), true);
   }
 
   function preview(handle: string, actionId: string): Preview {
     return atomic(() => {
-      const { current: s, entries } = read(handle);
+      const { snapshot: s, entries } = verifiedCase(db, handle);
       const action = s.report.actions.find(a => a.id === actionId);
       if (!action) throw new ToolError('Select a follow-up returned by inspect_evidence.');
       if (s.preview) {
@@ -199,7 +197,7 @@ export function createBankStore(path = ':memory:', now = Date.now) {
 
   function decide(handle: string, proposalId: string, approve: boolean): Receipt {
     return atomic(() => {
-      const { current: s, entries } = read(handle);
+      const { snapshot: s, entries } = verifiedCase(db, handle);
       const p = s.preview;
       if (!p || p.proposalId !== proposalId) throw new ToolError('Proposal does not belong to this case.');
       if (s.receipt.status !== 'pending') {
@@ -217,7 +215,7 @@ export function createBankStore(path = ':memory:', now = Date.now) {
         expectOne(db.prepare('INSERT INTO filings VALUES (?, ?, ?, ?)').run(
           handle, proposalId, content(s, p.action, p.status), JSON.stringify(receipt)));
       }
-      const saved = snapshot(handle);
+      const saved = snapshot(db, handle);
       append(db, saved, at, entries.at(-1));
       return saved.receipt;
     });
