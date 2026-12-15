@@ -87,7 +87,7 @@ function editor(active) {
           <span class="muted">INR · Integer paise</span>
           <div class="actions">
             ${active.view ? html`<button data-act="back">Last result</button>` : ''}
-            <button class="primary" data-act="submit">Reconcile batch <span aria-hidden="true">→</span></button>
+            <button class="primary" data-act="submit">${mode?.live ? 'Run in TrueForge' : 'Reconcile batch'} <span aria-hidden="true">→</span></button>
           </div>
         </div>
       </section>
@@ -364,14 +364,16 @@ function handoff({view}) {
   const prompt = html`<div id="instruction" tabindex="0">${instruction}</div>`
   return html`<section class="card pad stack handoff">
     <div class="between">
-      <h2>TrueForge handoff</h2>
+      <h2>${live ? 'TrueForge session' : 'TrueForge handoff'}</h2>
       <div class="actions">
-        <button class="${live ? 'primary' : ''}" data-act="copy">Copy instruction</button>
-        ${link ? html`<a href="${agentUrl}" target="_blank" rel="noopener noreferrer">Open TrueForge ↗</a>` : ''}
+        ${live ? '' : html`<button data-act="copy">Copy instruction</button>`}
+        ${link ? html`<a href="${agentUrl}" target="_blank" rel="noopener noreferrer" class="primary">View session ↗</a>` : ''}
       </div>
     </div>
     <p class="muted">${live
-      ? 'Paste the instruction into a new session. These local results use deterministic rules. Approve actions only inside TrueForge.'
+      ? view.uncertain
+        ? 'Turn status unknown. Check the session before doing anything else. Do not resubmit.'
+        : 'The agent is running in TrueForge. Review its tool calls and decide there. This page shows the rule-based report.'
       : 'Preview only. This local server is in rehearsal mode. Start the live server and reload the batch to get a connected case ID.'}</p>
     ${live ? html`<details data-panel="handoff"><summary>Show instruction and case ID</summary>${prompt}</details>` : prompt}
     <p role="status" id="copied"></p>
@@ -400,12 +402,12 @@ root.addEventListener('click', async e => {
 let mode
 function modeLabel(value) {
   document.querySelector('.mode').textContent = value ? value.live
-    ? 'TrueForge mode · Local preview'
+    ? 'TrueForge · Local model'
     : 'Local rehearsal · No AI' : 'Checking server mode…'
 }
 request('/api/mode').then(value => {
   mode = value
-  modeLabel(cases[current].view ?? mode)
+  show(cases[current])
 }).catch(() => {
   if (!cases[current].view) document.querySelector('.mode').textContent = 'Mode unavailable'
 })
