@@ -8,12 +8,14 @@ function failure(code: string): Preflight {
 // Reject directories, pipes and symlinks. Bound the actual read even if the
 // size changes after opening the file.
 function checkFile(path: string): Preflight {
-  if (!lstatSync(path).isFile()) return failure('regular_file_required');
+  const before = lstatSync(path, { bigint: true });
+  if (!before.isFile()) return failure('regular_file_required');
   const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
   try {
-    const info = fstatSync(fd);
+    const info = fstatSync(fd, { bigint: true });
     if (!info.isFile()) return failure('regular_file_required');
-    if (info.size > byteLimit) return failure('file_limit');
+    if (info.dev !== before.dev || info.ino !== before.ino) return failure('input_changed');
+    if (info.size > BigInt(byteLimit)) return failure('file_limit');
     const buffer = Buffer.alloc(byteLimit + 1);
     let length = 0;
     while (length < buffer.length) {
@@ -21,6 +23,9 @@ function checkFile(path: string): Preflight {
       if (read === 0) break;
       length += read;
     }
+    const after = fstatSync(fd, { bigint: true });
+    if (BigInt(length) !== info.size || after.size !== info.size || after.ctimeNs !== info.ctimeNs ||
+        after.mtimeNs !== info.mtimeNs) return failure('input_changed');
     return preflightBytes(buffer.subarray(0, length));
   } finally {
     closeSync(fd);

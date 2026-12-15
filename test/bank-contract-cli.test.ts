@@ -57,3 +57,18 @@ test('stdin keeps raw field spelling and uses one packet per invocation', () => 
   assert.equal(JSON.parse(pipe(Buffer.from([0xc3])).stdout).error.code, 'invalid_utf8');
   assert.equal(run('-', ordinary).status, 2);
 });
+
+test('file intake rejects oversized and malformed byte sequences before the next readable case', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'nori-byte-limits-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const malformed = join(dir, 'bad-bytes');
+  const oversized = join(dir, 'overflow');
+  const exact = join(dir, 'limit');
+  writeFileSync(malformed, Buffer.from([0xff, 0xfe]));
+  writeFileSync(oversized, Buffer.alloc(131073, 32));
+  const fixture = readFileSync(ordinary);
+  writeFileSync(exact, Buffer.concat([fixture, Buffer.alloc(131072 - fixture.length, 32)]));
+  const report = run(malformed, oversized, exact);
+  assert.equal(report.status, 1);
+  assert.deepEqual(report.rows.map(row => row.error?.code ?? row.valid), ['invalid_utf8', 'file_limit', true]);
+});
