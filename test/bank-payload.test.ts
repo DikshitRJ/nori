@@ -54,3 +54,32 @@ test('ordinary MCP output retains every original booking and flagged ID', () => 
   assert.equal(ledger.credits.length, 4);
   assert.deepEqual(ledger.flaggedIds, ['T1', 'T2', 'T3', 'T4']);
 });
+
+test('dense evidence responses expose every verdict and all supported actions without changing the filing', () => {
+  const packet = dense();
+  const { evidence, proposal, report } = inspect(packet);
+  assert.ok(size(evidence) <= 8192);
+  assert.ok(evidence && 'byVerdict' in evidence && evidence.byVerdict);
+  assert.deepEqual(evidence.byVerdict, [{ verdict: 'missing_relationship', count: 100, paise: 5050,
+    firstTransaction: id(0, 'T'), firstCredit: id(0, 'C') }]);
+  assert.deepEqual(evidence.actions.map(a => a.id), report.actions.map(a => a.id));
+  assert.ok(proposal && 'action' in proposal);
+  assert.equal(proposal.action.sources.length, 200);
+  assert.ok(size(proposal) <= 8192);
+});
+
+test('many overlapping evidence paths cannot inflate the input budget', () => {
+  const packet = dense();
+  packet.from = '2026-01-01';
+  packet.to = '2026-12-31';
+  for (const [n, row] of packet.credits.entries()) {
+    row.senderId = 'ONE';
+    row.date = new Date(Date.UTC(2026, 0, n + 1)).toISOString().slice(0, 10);
+    packet.evidence[n] = { type: 'ownership', rowId: id(n, 'O'), senderId: 'ONE',
+      personId: 'P', from: row.date, to: packet.to };
+  }
+  const { ledger, evidence, proposal, report } = inspect(packet);
+  assert.ok(size(ledger) + size(evidence) + size(proposal) < 24000);
+  assert.equal(report.transfers.reduce((sum, row) => sum + row.ownerIds.length, 0), 5050);
+  assert.equal(report.ledgerPaise, 5050);
+});

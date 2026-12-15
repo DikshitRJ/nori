@@ -70,11 +70,25 @@ export function inspectEvidence({ packet, report }: Snapshot) {
     if (!paths.has(path)) paths.set(path, paths.size);
     return [t.transactionId, paths.get(path)];
   });
-  return {
+  const evidence = {
     links, columns: ['verdict', 'personId', 'role', 'ownership', 'relationship', 'assertionOnly'],
     paths: Array.from(paths.keys(), path => JSON.parse(path)),
     evidenceRows: packet.evidence.map((e, i) => [e.rowId, '/evidence/' + i, e.from, e.to]),
     unusedEvidenceIds: report.unusedEvidenceIds, actions: report.actions,
+  };
+  if (Buffer.byteLength(JSON.stringify(evidence)) <= 8192) return evidence;
+  const outcomes = Map.groupBy(report.transfers, t => t.verdict);
+  return {
+    detail: 'Summary only. Use the full dated evidence paths and action sources in the case desk.',
+    sources: ['/credits', '/evidence'], evidenceCount: packet.evidence.length,
+    unusedEvidenceCount: report.unusedEvidenceIds.length,
+    byVerdict: [...outcomes].map(([verdict, rows]) => ({
+      verdict, count: rows.length, paise: rows.reduce((sum, row) => sum + row.paise, 0),
+      firstTransaction: rows[0].transactionId, firstCredit: rows[0].creditIds[0],
+    })),
+    actions: report.actions.map(({ id, text, sources }) => ({
+      id, text, sourceCount: sources.length, firstSources: sources.slice(0, 4),
+    })),
   };
 }
 
