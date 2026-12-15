@@ -1,3 +1,4 @@
+import { toolDefinitions, ToolError } from './tools.js';
 import { json } from './http.js';
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26'];
@@ -41,5 +42,21 @@ export function handleMcp(req, res, register, body) {
     });
   }
   if (method === 'ping') return result({});
+  if (method === 'tools/list') return result({ tools: toolDefinitions() });
+  if (method === 'tools/call') {
+    if (!toolDefinitions().some(tool => tool.name === params.name)) {
+      return error(-32602, 'Unknown tool.');
+    }
+    try {
+      const value = register.call(params.name, params.arguments);
+      const content = [{ type: 'text', text: JSON.stringify(value) }];
+      return result({ content, structuredContent: value, isError: false });
+    } catch (cause) {
+      if (cause instanceof ToolError) {
+        return result({ content: [{ type: 'text', text: cause.message }], isError: true });
+      }
+      return error(-32603, 'Tool unavailable. Check the receipt before retrying.');
+    }
+  }
   return error(-32601, 'Method not found.');
 }
