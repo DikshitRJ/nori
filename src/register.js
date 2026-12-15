@@ -80,6 +80,33 @@ export function createRegister({
       }
       return structuredClone(entry.proposal.view);
     }
+    if (name === 'apply_register') {
+      const proposal = entry.proposal;
+      if (!proposal || proposal.view.proposalId !== args.proposalId) {
+        throw new ToolError('No matching proposal. Preview this case first.');
+      }
+      // A retry of a completed operation only reads back its original result.
+      if (entry.receipt) return structuredClone(entry.receipt);
+      if (time >= proposal.deadline || entry.version !== proposal.view.version) {
+        throw new ToolError('Expired or stale proposal. Preview again and request fresh approval.');
+      }
+      const verified = result.rows.filter(row => row.status === 'verified');
+      if (!verified.length || JSON.stringify(verified) !== JSON.stringify(proposal.view.changes)) {
+        throw new ToolError('Verified rows differ from this preview. No registrations changed.');
+      }
+
+      // No asynchronous work between the version check and the single commit.
+      // One mock ledger per case. The receipt is also its committed state.
+      const receipt = {
+        caseId, proposalId: args.proposalId, receiptId: randomUUID(),
+        applied: true, version: entry.version + 1, appliedAt: new Date(time).toISOString(),
+        registrationIds: verified.map(row => row.registration),
+        verifiedPaise: result.verifiedPaise, changes: verified,
+      };
+      entry.receipt = receipt;
+      entry.version = receipt.version;
+      return structuredClone(receipt);
+    }
     throw new ToolError('Tool unavailable.');
   }
 
