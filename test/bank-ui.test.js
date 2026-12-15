@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {parsePacket} from '../src/bank/parse.ts'
 import {review} from '../src/bank/engine.ts'
-
 import {createHash} from 'node:crypto'
 import {analyze} from '../src/bank/analysis.ts'
 import {sensitivity} from '../src/bank/sensitivity.ts'
@@ -301,4 +300,20 @@ test('the same evidence ID in paired packets cannot exchange single-row simulati
   const replay = {handle:a.handle,digest:a.digest,...sensitivity(a.packet,a.report)}
   assert.match(impactDetail(a,replay,'O1').value,/₹1,60,000.00 → ₹0.00/)
   assert.throws(()=>impactDetail(b,replay,'O1'),/mismatch/)
+})
+
+test('net zero does not mask opposing attribution changes across two booking dates', () => {
+  const packet = sample()
+  packet.credits = [packet.credits[0],packet.credits[3]]
+  packet.flaggedIds = ['T1','T4']
+  packet.evidence.push(
+    {...packet.evidence[0],rowId:'O2',personId:'P2',from:'2026-12-15'},
+    {...packet.evidence[1],rowId:'R2',personId:'P2',from:'2026-12-15'}
+  )
+  const data = {...snapshot(packet),handle:'current',digest:'input'}
+  const replay = {handle:'current',digest:'input',...sensitivity(packet,data.report)}
+  const markup = impactDetail(data,replay,'O1').value
+  assert.match(markup,/Newly linked · ₹40,000.00. No longer linked · ₹40,000.00/)
+  assert.match(markup,/hide a conflict on T4/)
+  assert.match(markup,/Family link → Owner missing/)
 })

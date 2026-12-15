@@ -325,6 +325,8 @@ export function impactDetail(data,result,id) {
     <h3>Hypothetical review without ${row.rowId}</h3>
     <p>${explanation[row.effect]} Original transfers citing this row · ${row.supportCount}.</p>
     <p>Documented family · ${money(result.familyPaise)} → ${money(result.familyPaise+row.deltaFamilyPaise)} (${delta(row.deltaFamilyPaise)})</p>
+    ${row.gainedFamilyPaise && row.lostFamilyPaise ? html`
+      <p class="warn">Changes in both directions. Newly linked · ${money(row.gainedFamilyPaise)}. No longer linked · ${money(row.lostFamilyPaise)}.</p>`:''}
     <p>Counted amount stays ${money(result.ledgerPaise)}${result.partial?' (partial)':''}.</p>
     ${row.conflictsRemoved.length?html`<p class="warn">Removing a record would hide a conflict on ${row.conflictsRemoved.join(', ')}. Reconcile all originals before drawing a conclusion.</p>`:''}
     ${row.affected.map(t=>html`<p><b>${t.transactionId} · ${money(t.paise)}</b> [${t.creditIds.join(', ')}]<br>
