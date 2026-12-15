@@ -21,6 +21,22 @@ function totals(rows: Transfer[]) {
   };
 }
 
+function flagCoverage(packet: Packet, report: Report) {
+  const counted = new Map(report.transfers.map(t => [t.transactionId, t]));
+  const excluded = Map.groupBy(report.exclusions, row => row.transactionId);
+  const missing = new Set(report.missingFlags);
+  return packet.flaggedIds.map((transactionId, index) => {
+    // Scope exclusions can share an ID with a counted or a withheld group.
+    const transfer = counted.get(transactionId);
+    const issues = excluded.get(transactionId) ?? [];
+    const held = issues.find(row => row.reason === 'conflicting_duplicate');
+    const status = transfer ? 'counted' : held ? 'withheld' : issues.length ? 'excluded' : 'missing';
+    if (missing.has(transactionId) !== (status === 'missing')) throw new Error('Missing flag mismatch.');
+    const rows = transfer?.creditIds ?? held?.creditIds ?? issues.flatMap(i => i.creditIds);
+    return { transactionId, status, sources: ['/flaggedIds/' + index, ...rows] };
+  });
+}
+
 // Analytics project the validated case report. They never reclassify a transfer.
 export function analyze(packet: Packet, report: Report) {
   const { transfers } = report;
@@ -31,5 +47,5 @@ export function analyze(packet: Packet, report: Report) {
       throw new Error('Alert totals do not reconcile with the ledger.');
     }
   }
-  return { flagged, unflagged };
+  return { flagged, unflagged, flags: flagCoverage(packet, report) };
 }

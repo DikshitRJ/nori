@@ -35,3 +35,21 @@ test('a mismatch in any control total blocks the derived view', () => {
     assert.throws(() => analyze(sample, { ...report, [key]: report[key] + 1 }), /reconcile/);
   }
 });
+
+test('each supplied flag has one status and a pointer even when excluded rows share the ID', () => {
+  const outside = { ...c1, rowId: 'X', date: '2026-03-01' };
+  const wrongAccount = { ...c1, transactionId: 'T3', rowId: 'Y', recipientId: 'OTHER' };
+  const a = run({
+    credits: [c1, outside, c2, { ...c2, rowId: 'C3', paise: 10 },
+      { ...outside, transactionId: 'T2', rowId: 'X2' }, wrongAccount],
+    flaggedIds: ['T1', 'T2', 'T3', 'T4'],
+  });
+  assert.deepEqual(a.flags, [
+    { transactionId: 'T1', status: 'counted', sources: ['/flaggedIds/0', 'C1'] },
+    { transactionId: 'T2', status: 'withheld', sources: ['/flaggedIds/1', 'C2', 'C3'] },
+    { transactionId: 'T3', status: 'excluded', sources: ['/flaggedIds/2', 'Y'] },
+    { transactionId: 'T4', status: 'missing', sources: ['/flaggedIds/3'] },
+  ]);
+  assert.equal(a.flagged.ledgerPaise, 101);
+  assert.equal(a.unflagged.ledgerPaise, 0);
+});
