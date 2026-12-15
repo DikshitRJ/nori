@@ -6,3 +6,6 @@ node_modules/
 *.log
 coverage/
 .live/
+loanlens/frontend/dist/
+__pycache__/
+*.pyc
