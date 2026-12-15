@@ -213,3 +213,16 @@ test('export is limited to a confirmed filing and omits case handles and untrust
     assert.deepEqual(await request(url), result);
   }
 });
+
+test('bank snapshots present the ordered history without turning reads into events', async t => {
+  const { load, view, decide } = await fixture(t);
+  for (const decision of ['approve', 'deny']) {
+    const { handle, preview, history } = await load('ordinary');
+    assert.deepEqual(history.map(e => e.event), ['loaded', 'previewed']);
+    const result = await decide(handle, { decision, proposalId: preview.proposalId });
+    assert.deepEqual(result.history.slice(0, 2), history);
+    assert.equal(result.history[2].event, decision === 'approve' ? 'filed' : 'denied');
+    assert.equal(result.history[2].previousHash, history[1].hash);
+    assert.deepEqual((await view(handle)).history, result.history);
+  }
+});

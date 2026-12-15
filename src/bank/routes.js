@@ -17,8 +17,8 @@ export function bankRoutes({ live, bankPath, launchBank, progress }) {
   const connectors = new Map();
   const sessions = new Map();
   function view(handle) {
-    const snapshot = store.view(handle);
-    return { ...snapshot, analysis: analyze(snapshot.packet, snapshot.report),
+    const { snapshot, entries: history } = store.inspect(handle);
+    return { ...snapshot, history, analysis: analyze(snapshot.packet, snapshot.report),
       live, instruction, agentUrl: null, ...sessions.get(handle) };
   }
   async function refresh(handle) {
