@@ -64,3 +64,16 @@ test('equal and opposite adjustments retain gross movement even when net paise i
   const restored = compareRevisions(sample('conflict'), sample('decoy'));
   assert.deepEqual(restored.turnover.added, { ledgerPaise: 4000000, familyPaise: 0, unattributedPaise: 4000000 });
 });
+
+test('flag-only changes shift alert exposure but cannot add funds or reclassify credits', () => {
+  const a = sample('decoy');
+  const b = sample('decoy');
+  b.flaggedIds = ['T5', 'T2', 'T1'];
+  const { exposureChange, change, movements } = compareRevisions(a, b);
+  assert.deepEqual(exposureChange.newlyFlagged, ['T5']);
+  assert.deepEqual(exposureChange.noLongerFlagged, ['T3', 'T4']);
+  assert.deepEqual(exposureChange.flagged, { ledgerPaise: -8000000, familyPaise: -4000000, unattributedPaise: -4000000 });
+  assert.equal(exposureChange.unflagged.ledgerPaise, 8000000);
+  assert.equal(change.ledgerPaise, 0);
+  assert.equal(movements.at(-1)?.after.state, 'missing');
+});

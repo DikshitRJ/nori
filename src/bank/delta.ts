@@ -19,7 +19,8 @@ function balances(report: Report) {
   return { ledgerPaise, familyPaise, unattributedPaise, partial, counted: report.transfers.length };
 }
 
-function index(report: Report) {
+function index(packet: Packet, report: Report) {
+  const flags = new Set(packet.flaggedIds);
   const counted = new Map(report.transfers.map(t => [t.transactionId, t]));
   const excluded = Map.groupBy(report.exclusions, x => x.transactionId);
   const missing = new Set(report.missingFlags);
@@ -32,7 +33,7 @@ function index(report: Report) {
       const state = credit ? 'counted' : withheld ? 'withheld' : issues.length ? 'excluded'
         : missing.has(id) ? 'missing' : 'unlisted';
       return {
-        state, paise: credit?.paise ?? null, verdict: credit?.verdict ?? null,
+        state, flagged: flags.has(id), paise: credit?.paise ?? null, verdict: credit?.verdict ?? null,
         creditIds: credit?.creditIds ?? [],
         excluded: issues.map(({ reason, creditIds }) => ({ reason, creditIds })),
       };
@@ -47,9 +48,7 @@ function contribution(row: { paise: number | null; verdict: string | null }): Mo
   return { ledgerPaise, familyPaise, unattributedPaise: ledgerPaise - familyPaise };
 }
 
-function movement(left: Report, right: Report) {
-  const a = index(left);
-  const b = index(right);
+function movement(a: ReturnType<typeof index>, b: ReturnType<typeof index>) {
   const ids = [...new Set([...a.ids, ...b.ids])].sort();
   return ids.map(transactionId => {
     const before = a.get(transactionId);
@@ -73,6 +72,28 @@ function turnover(moves: { change: Money }[], net: Money) {
   return { added, removed };
 }
 
+function alertExposure(rows: ReturnType<typeof movement>, totalChange: Money) {
+  function counted(side: 'before' | 'after', flagged: boolean) {
+    const total = { ledgerPaise: 0, familyPaise: 0, unattributedPaise: 0 };
+    for (const row of rows) {
+      if (row[side].flagged !== flagged) continue;
+      const value = contribution(row[side]);
+      total.ledgerPaise += value.ledgerPaise;
+      total.familyPaise += value.familyPaise;
+      total.unattributedPaise += value.unattributedPaise;
+    }
+    return total;
+  }
+  const flagged = difference(counted('before', true), counted('after', true));
+  const unflagged = difference(counted('before', false), counted('after', false));
+  for (const key of ['ledgerPaise', 'familyPaise', 'unattributedPaise'] as const) {
+    if (flagged[key] + unflagged[key] !== totalChange[key]) throw new Error('Flag partition mismatch.');
+  }
+  const newlyFlagged = rows.filter(r => !r.before.flagged && r.after.flagged).map(r => r.transactionId);
+  const noLongerFlagged = rows.filter(r => r.before.flagged && !r.after.flagged).map(r => r.transactionId);
+  return { flagged, unflagged, newlyFlagged, noLongerFlagged };
+}
+
 const scope = ['caseId', 'recipientId', 'recipientPersonId', 'from', 'to'] as const;
 
 /** Inputs must be validated by parsePacket. The first packet is the baseline. */
@@ -82,9 +103,10 @@ export function compareRevisions(original: Packet, revised: Packet) {
   const before = review(original);
   const after = review(revised);
   const change = difference(before, after);
-  const movements = movement(before, after);
+  const movements = movement(index(original, before), index(revised, after));
   return {
     before: balances(before), after: balances(after),
+    exposureChange: alertExposure(movements, change),
     change, turnover: turnover(movements, change), movements,
   };
 }
