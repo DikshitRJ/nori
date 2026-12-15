@@ -298,3 +298,51 @@ function statement({batch, view}) {
       </div>
     </details>`
 }
+
+function register({view, denied}) {
+  const {preview, receipt, live} = view
+  const applied = receipt.applied === true
+  const pending = !applied && !denied && preview.proposalId
+  const changes = applied ? receipt.changes : preview.changes
+  const heading = applied ? 'Register updated' : pending ? 'Proposed update' : 'No changes'
+  return html`<section class="card pad stack register">
+    <div>
+      <p class="kicker">Mock register</p>
+      <h2>${heading}</h2>
+    </div>
+    ${applied || pending ? html`
+      <div>
+        ${changes.map(change => html`
+          <div class="change">
+            <div><b>${change.registration}</b> <span class="muted">· ${change.id} ↔ ${change.bankIds.join(', ')}</span></div>
+            <b>${money(change.paise)}</b>
+          </div>`)}
+      </div>` : ''}
+    ${applied ? html`
+      <div class="receipt">
+        <p><b>Recorded</b> · ${receipt.registrationIds.join(', ')}</p>
+        <p class="muted">Receipt <code>${receipt.receiptId}</code></p>
+      </div>` : denied ? html`
+      <p>Denied locally. No registrations were updated in this rehearsal.</p>` : !pending ? html`
+      <p>${preview.reason} Review the exceptions before trying a new batch.</p>` : html`
+      <p class="muted">Only these registrations will be marked paid. Preview valid until
+        <time datetime="${preview.expiresAt}">${new Date(preview.expiresAt).toLocaleTimeString()}</time> local time.</p>
+      ${live ? html`<p>Approve or deny this action in your TrueForge session. Refresh the register here to read back the result.</p>`
+        : html`<div class="actions">
+          <button data-act="approve" class="primary">Approve mock update</button>
+          <button data-act="deny">Deny</button>
+        </div>`}`}
+  </section>`
+}
+
+root.addEventListener('click', e => {
+  const decision = e.target.closest('button')?.dataset.act
+  const active = cases[current]
+  if (!['approve', 'deny'].includes(decision) || active.view.live) return
+  run(active, async () => {
+    const {caseId, preview} = active.view
+    const result = await request('/api/decision', {caseId, proposalId:preview.proposalId, decision})
+    active.view.receipt = result.receipt
+    active.denied = result.decision === 'deny'
+  }, 'Reading the mock register…')
+})
