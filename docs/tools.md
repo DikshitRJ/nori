@@ -30,3 +30,15 @@ Each upload creates an isolated register, even for identical files. The service 
 The live endpoint uses [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) at `/mcp`. POST one JSON-RPC 2.0 message per request using `application/json`. Include `application/json, text/event-stream` in Accept. After [initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), send the negotiated MCP-Protocol-Version header. The endpoint supports 2025-11-25, 2025-06-18 and 2025-03-26. It returns JSON for requests, 202 for notifications and 405 for GET. No SSE stream or persistent protocol session is required.
 
 [Tool responses](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) provide results as structured data and serialized text. A tool error has `isError: true`. Stop on any error and check state before reporting success. Run `node --test test/mcp.test.js test/tools.test.js test/register.test.js` for local checks. These tests do not exercise a TrueForge session or validate the host's approval configuration.
+
+## Check a live trace
+
+**Refresh register** joins the local receipt to the corresponding TrueForge session events. The session starts with one turn. The desk shows the latest state, the host’s token counts when available, and time from turn creation to completion rounded up to seconds, including any operator delay.
+
+[The trace check](../src/trace.js) compares the case, match report, preview and receipt. For an approved update, it checks that the native pause and approval refer to the same tool call, that the tool result follows approval, and that the agent separately read back the receipt. A completed turn can still lack a summary or a complete approval path. Inspect the underlying session. This check cannot grade free-text explanations or prove who clicked a button.
+
+The digest is SHA-256 of the parsed JSON serialized with JavaScript’s JSON.stringify. It identifies the loaded snapshot, including property order. Whitespace outside strings is ignored. Different uploads still have different case IDs. Compare the case and proposal IDs on the desk with the native tool request.
+
+If anything times out, check the receipt and session before considering further action. Never infer a write from a tool request. A missing or expired receipt is insufficient evidence of success. If a tool’s answers and the model’s explanation differ, pause the decision and inspect the cited rows.
+
+The demo trusts the local TrueForge process. The host is bound to loopback with no multi-user authentication. The generated connector credential lives in the dedicated runtime for this run. A normal shutdown clears the temporary database. A forced process kill can leave temporary files. Do not expose the demo through a public tunnel.
