@@ -59,7 +59,7 @@ test('only state, decision, wall time and usage leave the session event feed', a
       { type: 'turn.created', created_at: '2026-12-16T09:00:45Z' },
     ].map(event => ({ event }));
   };
-  assert.deepEqual(await sessionProgress(forge + '/sessions/demo', send), {
-    status: 'done', decision: 'deny', seconds: 20, inputTokens: 300, outputTokens: 40,
+  assert.deepEqual(await sessionProgress(forge + '/sessions/demo', null, send), {
+    status: 'done', decision: 'deny', verification: null, hasSummary: true, seconds: 20, inputTokens: 300, outputTokens: 40,
   });
 });

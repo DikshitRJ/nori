@@ -373,6 +373,8 @@ function sessionSummary(info) {
     ${seconds == null ? '' : html` · ${seconds}s including review time`}
     ${inputTokens == null || outputTokens == null ? '' : html` · ${inputTokens} input + ${outputTokens} output tokens`}
     · Last refresh from session events
+    ${info.verification ? html`<p><b>${info.verification}</b></p>` : ''}
+    ${info.hasSummary === false ? html`<p role="alert">No final summary. Check the tool results and receipt. Do not resubmit this case.</p>` : ''}
   </div>`
 }
 

@@ -34,7 +34,7 @@ export function createApp({ register = createRegister(), token, launch = null, p
         if (id) {
           const result = view(id);
           if (result.agentUrl && progress) {
-            const info = await progress(result.agentUrl).catch(() => ({ status: 'unavailable' }));
+            const info = await progress(result.agentUrl, result).catch(() => ({ status: 'unavailable' }));
             return json(res, 200, { ...view(id), progress: info });
           }
           return json(res, 200, result);

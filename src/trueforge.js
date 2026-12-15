@@ -1,3 +1,4 @@
+import { verifyTrace } from './trace.js';
 import { agent, provider } from './agent.js';
 import { toolDefinitions } from './tools.js';
 
@@ -60,7 +61,7 @@ export async function launchSession(instruction, send = request) {
 
 // The dedicated session starts with one submitted turn. Do not expose model text,
 // tool payloads or approval messages through this compact status endpoint.
-export async function sessionProgress(agentUrl, send = request) {
+export async function sessionProgress(agentUrl, snapshot, send = request) {
   const path = new URL(agentUrl).pathname;
   if (!/^\/sessions\/[a-zA-Z0-9_-]+$/.test(path)) throw new Error('Invalid session link.');
   const entries = await send(path.slice(1) + '/events');
@@ -72,6 +73,8 @@ export async function sessionProgress(agentUrl, send = request) {
   return {
     status: state?.state?.status ?? 'unknown',
     decision: approval?.approval?.status ?? null,
+    verification: state?.type === 'turn.done' && snapshot ? verifyTrace(events, snapshot) : null,
+    hasSummary: state?.type === 'turn.done' ? Boolean(state.state?.output?.content?.trim()) : null,
     seconds: start && state?.type === 'turn.done'
       ? Math.ceil((Date.parse(state.created_at) - Date.parse(start.created_at)) / 1000)
       : null,
