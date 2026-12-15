@@ -123,6 +123,27 @@ function replay(original: Packet, revised: Packet, before: Report, after: Report
   return { ledgerFirst, evidenceFirst, interactionPaise };
 }
 
+function followUps(packet: Packet, report: Report) {
+  const actions = report.actions.map(({ id, sources }) => {
+    // Missing flag pointers are version-specific. Compare the alert IDs they
+    // address, so list reordering alone does not trigger another follow-up.
+    const targets = sources.map(value => value.startsWith('/flaggedIds/')
+      ? 'flag/' + packet.flaggedIds[Number(value.split('/')[2])] : value).sort();
+    return { id, sources: [...sources], targets };
+  });
+  return actions;
+}
+
+function priorities(original: Packet, revised: Packet, before: Report, after: Report) {
+  const left = followUps(original, before);
+  const right = followUps(revised, after);
+  const keys = (actions: typeof left) => actions.map(({ id, targets }) => [id, targets]);
+  return {
+    before: left, after: right, firstChanged: left[0].id !== right[0].id,
+    targetsChanged: !isDeepStrictEqual(keys(left), keys(right)),
+  };
+}
+
 const scope = ['caseId', 'recipientId', 'recipientPersonId', 'from', 'to'] as const;
 
 /** Inputs must be validated by parsePacket. The first packet is the baseline. */
@@ -139,6 +160,7 @@ export function compareRevisions(original: Packet, revised: Packet) {
     locations: { before: sourceLocations(original), after: sourceLocations(revised) },
     sources,
     alertReasonChanged: original.alertReason !== revised.alertReason,
+    followUps: priorities(original, revised, before, after),
     replay: replay(original, revised, before, after),
     exposureChange: alertExposure(movements, change),
     change, turnover: turnover(movements, change), movements,

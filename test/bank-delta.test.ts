@@ -179,3 +179,21 @@ test('same-ID edits identify affected bookings even if evidence IDs, verdicts an
   assert.ok(result.sources.some(row => row.rowId === 'UNUSED'));
   assert.ok(!JSON.stringify(result).includes('REPLACED'));
 });
+
+test('a moved missing flag pointer is distinct from a changed follow-up target', () => {
+  const a = sample();
+  a.flaggedIds.push('UNKNOWN');
+  const b = structuredClone(a);
+  b.flaggedIds.reverse();
+  const ordered = compareRevisions(a, b).followUps;
+  assert.equal(ordered.targetsChanged, false);
+  assert.deepEqual(ordered.before[0].sources, ['/flaggedIds/4']);
+  assert.deepEqual(ordered.after[0].sources, ['/flaggedIds/0']);
+  b.flaggedIds[0] = 'REPLACEMENT';
+  const replaced = compareRevisions(a, b).followUps;
+  assert.equal(replaced.targetsChanged, true);
+  assert.equal(replaced.firstChanged, false);
+  const shifted = compareRevisions(b, sample('conflict')).followUps;
+  assert.equal(shifted.firstChanged, true);
+  assert.equal(shifted.after[0].id, 'conflicting_duplicate');
+});
