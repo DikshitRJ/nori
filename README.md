@@ -4,7 +4,7 @@ Nori helps a bank analyst review an existing alert about incoming transfers. It 
 
 **Use synthetic data only.** A documented family link cannot establish the ultimate source of funds. Filing a report leaves the alert open. Nori cannot move money, contact customers, clear alerts or file regulatory reports.
 
-[Run the live demo](#run-the-live-demo) · [Code guide](docs/code-guide.md) · [Bank input and judging guide](docs/bank-rubric.md) · [Data and scoring](docs/bank-data.md) · [Worked examples](#check-the-bank-examples) · [Other workflows](#other-workflows) · [Dependencies and licenses](docs/dependencies.md)
+[Run the live demo](#run-the-live-demo) · [Code guide](docs/code-guide.md) · [Bank input and judging guide](docs/bank-rubric.md) · [Data and scoring](docs/bank-data.md) · [Live results](docs/finale/live-results.md) · [Worked examples](#check-the-bank-examples) · [Other workflows](#other-workflows) · [Dependencies and licenses](docs/dependencies.md)
 
 ## Check the bank examples
 
@@ -14,7 +14,7 @@ Nori helps a bank analyst review an existing alert about incoming transfers. It 
 | [Same name](examples/bank/decoy.json) | ₹1,60,000 | ₹1,20,000 | ₹40,000 | Request dated proof of ownership for AC2 on T4. |
 | [Conflicting rows](examples/bank/conflict.json) | ₹1,20,000 | ₹1,20,000 | ₹0 | C4 and C5 differ by one paise. Withhold both, mark the total partial and request corrected entries. |
 
-**Input card.** Each packet is one UTF-8 JSON object up to 128 KiB with a recipient account, recipient person, inclusive dates, alert reason, 1–100 distinct flagged IDs, up to 100 credits and up to 100 evidence rows. Use integer INR paise. The desk displays rupees. The [judge’s guide](docs/bank-rubric.md) includes the exact fields, date rules, limits and manual answer key.
+**Input card.** Each packet is one UTF-8 JSON object up to 128 KiB (a leading byte-order mark is accepted) with a recipient account, recipient person, inclusive dates, alert reason, 1–100 distinct flagged IDs, up to 100 credits and up to 100 evidence rows. Use integer INR paise. The desk displays rupees. The [judge’s guide](docs/bank-rubric.md) includes the exact fields, date rules, limits and manual answer key.
 
 The [review engine](src/bank/engine.ts) excludes other recipients and dates before grouping by transaction ID. Identical financial records count once. Only conflicting in-scope copies make the counted sum partial. A flagged ID absent from every supplied credit is reported separately. A row outside the review period still proves the ID was present in the file.
 
@@ -33,7 +33,7 @@ The family subtotal requires one owner and one qualifying relationship on the bo
 
 The live demo uses the selected model, Claude Haiku 4.5 (`tfy-managed/claude-haiku-4-5-20251001`), through TrueFoundry Gateway and TrueForge 0.189.0.
 
-Prerequisites: Node.js 24.19 or later in the 24.x line with npm, Python 3.11+ on PATH as `python3`, and a TrueFoundry Gateway key that can call the model. On Windows, run the commands in Git Bash because `setup:gateway` is a bash script. Installation requires internet access.
+Prerequisites: Node.js 24.19 or later in the 24.x line with npm, Python 3.11+ on PATH as `python3`, and a TrueFoundry Gateway key that can call the model. On Windows, run the commands in Git Bash because `setup:gateway` is a bash script, and check that `python3 --version` prints a version: the Microsoft Store placeholder of the same name makes the LoanLens tests and score fail. Installation requires internet access.
 
 ```sh
 git clone https://github.com/rizamohamedt/nori.git
@@ -93,9 +93,32 @@ The live bank register uses a local SQLite file under `.live/`. Treat that direc
 
 [Embedded Rust evidence backend and component roadmap](docs/bank-ontology.md)
 
-`npm run score` runs [29 bank cases](eval/bank-cases.ts), [25 CreditMatch cases](eval/cases.js) and [15 LoanLens cases](eval/dossiers.js). The [bank scorer](eval/bank-score.ts) checks 24 valid cases and five expected intake failures. It compares evidence links, follow-up actions and sources, exact paise, unsupported attributions, unexpected writes and receipt consistency on retry. It uses disposable in-memory SQLite registers.
+None of these commands calls a model. They use disposable in-memory SQLite registers.
 
-`npm test` runs local Node and Python tests. These checks use no model inference. Assess native approval, model explanations and session timing separately in live TrueForge sessions.
+| Command | What it checks | Result at the `finale` tag |
+| --- | --- | --- |
+| `npm test` | Parser, engine, register, trace and desk tests, plus the [independent holdout](eval/holdout/README.md) and the LoanLens Python tests | 98 Node + 15 Python tests pass |
+| `npm run score` | [29 bank cases](eval/bank-cases.ts) (24 valid, 5 expected intake failures), [25 CreditMatch cases](eval/cases.js) and [15 LoanLens cases](eval/dossiers.js) | 29/29, 25/25, 15/15 |
+| `npm run fuzz` | [Random packets](eval/bank-fuzz.ts) against an answer key written only from the [judge's guide](docs/bank-rubric.md), not from the engine | 9,000 packets, 0 mismatches, about 0.7 ms each |
+
+The [bank scorer](eval/bank-score.ts) compares evidence links, follow-up actions and sources, exact paise, unsupported attributions, unexpected writes and receipt consistency on retry: 24/24 exact citation sets (275 links, none extra) and zero paise error. The fuzz check caught each of four deliberately injected engine bugs (40 to 1,148 mismatches).
+
+Native approval, model explanations and session timing need live TrueForge sessions. [Live results](docs/finale/live-results.md) records ten sessions with Claude Haiku 4.5 through TrueFoundry Gateway: 10/10 correct, 6 approved and filed with the receipt verified, 4 denied with nothing filed, about 11,300 input and 380 output tokens and 7 to 8 seconds per case, not counting the human decision. That is a small sample.
+
+## Repository map
+
+| Path | Contents |
+| --- | --- |
+| `src/bank/` | Packet parser, deterministic review engine, SQLite register, MCP tools, trace check and desk routes |
+| `src/` | Server, TrueForge launcher, agent definitions, MCP transport and model provider setup |
+| `public/bank/` | Inbound transfer review desk |
+| `eval/` | Scorers, fuzz benchmark and the independent holdout |
+| `test/` | Node tests |
+| `examples/bank/` | The three bank samples |
+| `rust/` | Optional Rust evidence backend (offline tests only; not used in the demo) |
+| `loanlens/`, `examples/*.json` | The LoanLens and CreditMatch workflows |
+| `docs/` | [Code guide](docs/code-guide.md), judge's guide, data card, tool contracts and [finale brief, slides and runbook](docs/finale/runbook.md) |
+| `notices/` | Licences of bundled third-party code |
 
 ## Other workflows
 
