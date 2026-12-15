@@ -1,0 +1,103 @@
+// Public challenge families are separate from the worked development set.
+// This generator uses neither the matcher nor its runtime dependencies.
+import type { Evidence, Packet, Transfer } from '../src/bank/types.ts';
+import type { Expected } from './bank-cases.ts';
+
+export type Scenario = {
+  split: 'development' | 'challenge';
+  family: string; seed: number; packet: Packet; expected: Expected;
+};
+
+const seeds = {
+  development: [1, 14, 23, 36, 41, 58],
+  challenge: [63, 72, 95, 104, 117, 132],
+};
+
+function base(split: Scenario['split'], seed: number): Scenario {
+  let state = seed;
+  const next = () => (state = (Math.imul(1664525, state) + 1013904223) >>> 0);
+  const origin = Date.UTC(2024 + seed % 5, seed % 12, 26);
+  const day = (n: number) => new Date(origin + n * 86_400_000).toISOString().slice(0, 10);
+  const dates = [day(0), day(1 + next() % 5), day(6)];
+  const amounts = [1 + next() % 500_000, 1 + next() % 5_000_000, 1 + next() % 25_000_000];
+  const total = amounts[0] + amounts[1] + amounts[2];
+  const span = { from: dates[0], to: dates[2] };
+  const bookingNames = ['T1', 'T2', 'T3'];
+  const flags = seed % 2 ? ['T1', 'T3'] : ['T2', 'T3'];
+  const packet: Packet = {
+    ...span, caseId: split + '-' + seed, recipientId: 'A', recipientPersonId: 'D',
+    alertReason: 'Synthetic credits for dated review.', flaggedIds: flags,
+    credits: bookingNames.map((transactionId, i) => ({
+      transactionId, rowId: 'C' + (i + 1), date: dates[i], paise: amounts[i],
+      senderId: 'S', recipientId: 'A', displayName: 'Label-' + seed,
+    })),
+    evidence: [
+      { ...span, rowId: 'O1', type: 'ownership', senderId: 'S', personId: 'P' },
+      { ...span, rowId: 'R1', type: 'relationship', personId: 'P', recipientPersonId: 'D', role: 'spouse' },
+    ],
+  };
+  const expected: Expected = {
+    ledgerPaise: total, familyPaise: total, unattributedPaise: 0, partial: false,
+    transfers: bookingNames.map((transactionId, i) => ({
+      transactionId, date: dates[i], paise: amounts[i], flagged: flags.includes(transactionId),
+      creditIds: ['C' + (i + 1)], verdict: 'family', senderId: 'S',
+      personId: 'P', role: 'spouse', ownerIds: ['O1'], relationshipIds: ['R1'], assertionIds: [],
+    })),
+    exclusions: [], missingFlags: [], unusedEvidenceIds: [], actions: [{ id: 'review', sources: ['/caseId'] }],
+  };
+  return { split, seed, family: 'covered', packet, expected };
+}
+
+// Scenarios fix the answer when the defect is introduced. Never reconstruct
+// expected ownership or relationship links by searching the evidence.
+function replaceBooking(answer: Expected, i: number, replacement: Partial<Transfer>) {
+  const row = answer.transfers[i];
+  delete row.role;
+  delete row.personId;
+  Object.assign(row, { ownerIds: [], relationshipIds: [] }, replacement);
+  answer.familyPaise -= row.paise;
+  answer.unattributedPaise += row.paise;
+}
+const action = (id: string, ...sources: string[]) => ({ id, sources });
+
+function development(): Scenario[] {
+  const cases: Scenario[] = [];
+  for (const seed of seeds.development) {
+    const make = (family: string) => {
+      const scenario = { ...base('development', seed), family };
+      cases.push(scenario);
+      return scenario;
+    };
+    make('covered');
+
+    const expired = make('last booking after owner expiry');
+    expired.packet.evidence[0].to = expired.packet.credits[1].date;
+    replaceBooking(expired.expected, 2, { verdict: 'missing_owner' });
+    expired.expected.actions = [action('missing_owner', 'C3')];
+
+    const decoy = make('same label and sender claim');
+    decoy.packet.credits[2].senderId = 'Z';
+    decoy.packet.evidence.push({ type: 'assertion', rowId: 'A1', transactionId: 'T3',
+      claim: 'Family payment', from: decoy.packet.to, to: decoy.packet.to });
+    replaceBooking(decoy.expected, 2, { verdict: 'missing_owner', senderId: 'Z', assertionIds: ['A1'] });
+    decoy.expected.actions = [action('missing_owner', 'C3')];
+
+    const mismatch = make('relationship names a different recipient');
+    const relation = mismatch.packet.evidence[1] as Extract<Evidence, {type: 'relationship'}>;
+    relation.recipientPersonId = 'OTHER';
+    for (const i of [0, 1, 2]) {
+      replaceBooking(mismatch.expected, i, { verdict: 'missing_relationship', personId: 'P', ownerIds: ['O1'] });
+    }
+    mismatch.expected.unusedEvidenceIds = ['R1'];
+    mismatch.expected.actions = [action('missing_relationship', 'C1', 'C2', 'C3', 'O1')];
+
+    const repeat = make('repeat with a changed display label');
+    repeat.packet.credits.push({ ...repeat.packet.credits[0], rowId: 'C4', displayName: 'Alternate' });
+    repeat.expected.transfers[0].creditIds.push('C4');
+  }
+  return cases;
+}
+
+export function scenarios(): Scenario[] {
+  return development();
+}
