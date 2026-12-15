@@ -13,6 +13,9 @@ export class BankClientError extends Error {
 // Keep error bodies, submitted fields, URL handles and caller abort reasons
 // out of thrown errors. Use one deadline for the complete body, not each chunk.
 export async function readLocal(url: string, signal: AbortSignal) {
+  if (!/^http:\/\/127\.0\.0\.1:\d{1,5}\/api\/(?:mode|bank\/[0-9a-f-]{36}\/observation)$/.test(url)) {
+    throw new BankClientError('invalid');
+  }
   try {
     signal.throwIfAborted();
     const response = await fetch(url, { method: 'GET', credentials: 'omit', redirect: 'error', signal });
@@ -24,7 +27,21 @@ export async function readLocal(url: string, signal: AbortSignal) {
       await response.body?.cancel();
       throw new BankClientError('invalid');
     }
-    return await response.json();
+    if (!response.body) throw new BankClientError('invalid');
+    const chunks: Uint8Array[] = [];
+    let bytes = 0;
+    for await (const chunk of response.body) {
+      bytes += chunk.byteLength;
+      // Dense 100-by-100 evidence and drilldowns can exceed one MiB.
+      if (bytes > 8 * 1024 * 1024) throw new BankClientError('invalid');
+      chunks.push(chunk);
+    }
+    try {
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
+      return JSON.parse(text);
+    } catch {
+      throw new BankClientError('invalid');
+    }
   } catch (error) {
     if (signal.aborted) {
       throw new BankClientError(signal.reason?.name === 'TimeoutError' ? 'timeout' : 'cancelled');
