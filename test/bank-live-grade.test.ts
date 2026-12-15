@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { parseRuns, observe } from '../eval/bank-live.ts';
 import { test } from 'node:test';
 import { instruction } from '../src/bank/tools.ts';
 import { createBankStore } from '../src/bank/store.ts';
@@ -42,4 +44,27 @@ test('a correct ledger cannot mask changed sources, mock approval or answer drif
     mutate(copy);
     assert.equal(gradeLive('ordinary', 'allow', copy).pass, false);
   }
+});
+
+test('the read-only observer rejects duplicate handles, unsafe paths and unlabelled outcomes', async () => {
+  const run = observation('decoy', 'deny');
+  const line = 'decoy deny ' + run.handle;
+  const [item] = parseRuns(line);
+  assert.throws(() => parseRuns(line + '\n' + line));
+  assert.throws(() => parseRuns(line + '/unrelated'));
+  assert.throws(() => parseRuns('ordinary maybe ' + randomUUID()));
+  let reads = 0;
+  const score = await observe(item, async (url, options) => {
+    assert.equal(options?.method, 'GET');
+    assert.equal(options?.redirect, 'error');
+    assert.equal(url, 'http://127.0.0.1:4281/api/bank/' + run.handle + '/observation');
+    reads++;
+    return Response.json(run);
+  });
+  assert.equal(reads, 1);
+  assert.equal(score.pass, true);
+  assert.ok(!JSON.stringify(score).includes(run.handle));
+  const lost = await observe(item, async () => Response.error());
+  assert.equal(lost.pass, false);
+  assert.ok(!JSON.stringify(lost).includes(run.handle));
 });
