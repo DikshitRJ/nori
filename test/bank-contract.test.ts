@@ -148,3 +148,49 @@ test('raw preflight rejects invalid UTF-8, silent BOM stripping and a one-byte o
   });
   assert.equal(preflightBytes(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), raw])).valid, false);
 });
+
+test('every accepted field class has a stable diagnostic for partner correction', () => {
+  const examples: Record<string, unknown> = {
+    object_required: false,
+    invalid_id: { ...ordinary(), recipientPersonId: 'bad id' },
+    unknown_field: { ...ordinary(), extra: 1 },
+    invalid_text: { ...ordinary(), alertReason: '   ' },
+    invalid_day: { ...ordinary(), to: '2026-04-31' },
+    reversed_period: { ...ordinary(), to: '2026-11-20' },
+    flag_count: { ...ordinary(), flaggedIds: [] },
+    row_count: { ...ordinary(), credits: Array(101).fill(null) },
+    duplicate_id: { ...ordinary(), flaggedIds: ['A', 'A'] },
+    unknown_role: { ...ordinary(), evidence: [{ ...ordinary().evidence[1], role: 'employee' }] },
+    assertion_target: {
+      ...ordinary(),
+      evidence: [{ rowId: 'S', type: 'assertion', from: ordinary().from, to: ordinary().to, claim: 'test' }],
+    },
+    unknown_evidence: { ...ordinary(), evidence: [{ type: 'observation' }] },
+    invalid_paise: { ...ordinary(), credits: [{ ...ordinary().credits[0], paise: 0 }] },
+    missing_field: {},
+  };
+  for (const [code, packet] of Object.entries(examples)) {
+    const result = errorFor(JSON.stringify(packet));
+    assert.equal(result.code, code);
+    assert.ok(result.line && result.column);
+  }
+});
+
+test('dense conflicts emit bounded, resolvable row pointers once per warning category', () => {
+  const packet = ordinary();
+  packet.credits = Array.from({ length: 100 }, (_, i) => ({
+    ...packet.credits[0], rowId: 'row_' + i, transactionId: 'T' + (i + 1),
+  }));
+  packet.evidence = Array.from({ length: 100 }, (_, i) => ({
+    ...packet.evidence[0], rowId: 'doc_' + i, personId: 'P' + i,
+  }));
+  const issues = findings(packet);
+  const refs = issues.owner_conflict;
+  assert.equal(refs.length, 200);
+  assert.equal(new Set(refs).size, 200);
+  for (const pointer of refs) {
+    const [, collection, index] = pointer.split('/');
+    assert.ok(packet[collection][index].rowId);
+  }
+  assert.doesNotMatch(JSON.stringify(issues), /row_|doc_/);
+});
