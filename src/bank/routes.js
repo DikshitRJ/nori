@@ -1,3 +1,4 @@
+import { byteLimit, preflight } from './contract.ts';
 import { intakeQueue } from './intake.js';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -112,8 +113,12 @@ export function bankRoutes({ live, bankPath, launchBank, progress, bankNow = Dat
       if (bankNow() >= scope.expires) throw new HttpError(401, 'Bank connector expired.');
       return handleMcp(req, res, scope.connector, body, bankTools);
     }
+    if (path === '/api/bank/preflight' && req.method === 'POST') {
+      const source = await readText(req, byteLimit);
+      return json(res, 200, { digest: sha(source), ...preflight(source) });
+    }
     if (path === '/api/bank' && req.method === 'POST') {
-      const source = await readText(req, 131072);
+      const source = await readText(req, byteLimit);
       const { handle, replayed } = await intake(source, req.headers['idempotency-key']);
       if (replayed) res.setHeader('idempotency-replayed', 'true');
       return json(res, replayed ? 200 : 201, view(handle));

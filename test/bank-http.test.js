@@ -326,3 +326,21 @@ test('hypothetical evidence removal never edits a filed report or changes its re
   await request(url, { remove: 'O1' }, 404);
   assert.deepEqual(await view(handle), filed);
 });
+
+test('preflight evaluates the exact draft without creating a case, launch or preview', async t => {
+  const launchBank = t.mock.fn(() => assert.fail('no launch expected'));
+  const { sample, request } = await fixture(t, { token: randomUUID(), launchBank });
+  const packet = await sample('decoy');
+  packet.alertReason = 'sensitive-synthetic-text';
+  const draft = JSON.stringify(packet, null, 2);
+  const result = await request('/api/bank/preflight', draft);
+  assert.equal(result.digest, createHash('sha256').update(draft).digest('hex'));
+  assert.deepEqual(Object.keys(result).sort(), ['digest', 'valid', 'warnings']);
+  assert.ok(result.warnings.some(w => w.code === 'missing_owner'));
+  assert.ok(!JSON.stringify(result).includes(packet.alertReason));
+  const failed = await request('/api/bank/preflight', draft.replace('4000000', '1.5'));
+  assert.equal(failed.valid, false);
+  assert.equal(failed.error.code, 'invalid_paise');
+  assert.ok(failed.error.line > 0);
+  assert.equal(launchBank.mock.callCount(), 0);
+});
