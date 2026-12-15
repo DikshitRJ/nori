@@ -35,6 +35,7 @@ async function request(path, data) {
 
 function show(active, message = '') {
   if (active !== cases[current]) return
+  modeLabel(active.view ?? mode)
   document.querySelector('#message').textContent = message
   document.querySelectorAll('[data-slot]').forEach(button =>
     button.setAttribute('aria-pressed', String(Number(button.dataset.slot) === current)))
@@ -140,8 +141,7 @@ root.addEventListener('click', e => {
   }
 })
 
-loadSample(cases[0], 'ordinary')
-loadSample(cases[1], 'contested')
+
 
 function readFile(files) {
   const active = cases[current]
@@ -149,7 +149,7 @@ function readFile(files) {
   const count = files.length
   run(active, async () => {
     if (count !== 1 || !/\.json$/i.test(file.name)) throw new Error('Choose one synthetic JSON file.')
-    if (file.size > 1024 * 1024) throw new Error('Choose a JSON file no larger than 1 MB.')
+    if (file.size > 65536) throw new Error('Choose a JSON file no larger than 64 KiB.')
     active.draft = await file.text()
     active.name = file.name
   })
@@ -346,3 +346,52 @@ root.addEventListener('click', e => {
     active.denied = result.decision === 'deny'
   }, 'Reading the mock register…')
 })
+
+function handoff({view}) {
+  const {live, agentUrl, instruction} = view
+  const link = live && typeof agentUrl === 'string' && /^https?:\/\//i.test(agentUrl)
+  return html`<section class="card pad stack handoff">
+    <h2>TrueForge handoff</h2>
+    <p class="muted">${live
+      ? 'Start a separate TrueForge session for this case. Paste the full instruction there. The results here come from local matching rules.'
+      : 'Preview only. This local server is in rehearsal mode. Start the live server and reload the batch to get a connected case ID.'}</p>
+    <div id="instruction" tabindex="0">${instruction}</div>
+    <div class="actions">
+      <button data-act="copy">Copy instruction</button>
+      ${link ? html`<a href="${agentUrl}" target="_blank" rel="noopener noreferrer">Open TrueForge ↗</a>` : ''}
+    </div>
+    <p role="status" id="copied"></p>
+  </section>`
+}
+
+root.addEventListener('click', async e => {
+  if (e.target.closest('button')?.dataset.act !== 'copy') return
+  const feedback = document.querySelector('#copied')
+  try {
+    await navigator.clipboard.writeText(cases[current].view.instruction)
+    feedback.textContent = 'Instruction and case ID copied.'
+  } catch {
+    if (!feedback.isConnected) return
+    const range = document.createRange()
+    range.selectNodeContents(document.querySelector('#instruction'))
+    const selection = window.getSelection()
+    selection.removeAllRanges()
+    selection.addRange(range)
+    feedback.textContent = 'Copy the selected instruction and case ID manually.'
+  }
+})
+
+let mode
+function modeLabel(value) {
+  document.querySelector('.mode').textContent = value ? value.live
+    ? 'TrueForge mode · Local preview'
+    : 'Local rehearsal · No AI' : 'Checking server mode…'
+}
+request('/api/mode').then(value => {
+  mode = value
+  modeLabel(cases[current].view ?? mode)
+}).catch(() => {
+  if (!cases[current].view) document.querySelector('.mode').textContent = 'Mode unavailable'
+})
+loadSample(cases[0], 'ordinary')
+loadSample(cases[1], 'contested')
