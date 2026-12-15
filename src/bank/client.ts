@@ -80,14 +80,23 @@ export function createBankClient({ live = false, port = live ? 4281 : 4280, time
   function prepare(source: string, key: string = randomUUID()) {
     parsePacket(source);
     if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{16,96}$/.test(key)) throw new Error('Invalid retry key.');
-    let handle: string | undefined;
+    // Keep the confirmed control fields private so caller edits cannot
+    // authorize replacing a proposal or reverting a final decision.
+    let prior: Pick<BankView, 'handle' | 'preview' | 'receipt'> | undefined;
     let active = false;
     async function send({ signal }: RequestOptions = {}) {
-      if (handle) return resume(handle, source, { signal });
       if (active) throw new Error('This upload is already in progress.');
       active = true;
       try {
-        return await upload(limit(signal));
+        const next = prior ? await resume(prior.handle, source, { signal }) : await upload(limit(signal));
+        if (prior?.preview && !isDeepStrictEqual(next.preview, prior.preview)) {
+          throw new Error('The original proposal changed.');
+        }
+        if (prior && prior.receipt.status !== 'pending' && !isDeepStrictEqual(next.receipt, prior.receipt)) {
+          throw new Error('The recorded decision changed.');
+        }
+        prior = structuredClone({ handle: next.handle, preview: next.preview, receipt: next.receipt });
+        return next;
       } finally {
         active = false;
       }
@@ -98,9 +107,7 @@ export function createBankClient({ live = false, port = live ? 4281 : 4280, time
       if (mode?.live !== live) throw new Error('Unexpected Nori mode. No case submitted.');
       const result = await readLocal(origin + '/api/bank', deadline, { source, key });
       caseId(result?.handle);
-      const checked = evidence(source, live, result.handle, result);
-      handle = checked.handle;
-      return checked;
+      return evidence(source, live, result.handle, result);
     }
     return Object.freeze({ key, digest: sha(source), send });
   }

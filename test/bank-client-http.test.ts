@@ -86,3 +86,31 @@ test('reject added preview fields, shifted inputs and unsupported attributions o
   response.packet.credits[3].senderId = 'AC1';
   await assert.rejects(client.resume(handle, source), /original case/);
 });
+
+test('recovery detects a replaced proposal or stale status after a confirmed denial', async t => {
+  const source = readFileSync(new URL('../examples/bank/ordinary.json', import.meta.url), 'utf8');
+  const db = createBankStore();
+  t.after(() => db.close());
+  const handle = db.load(source);
+  const { proposalId } = db.preview(handle, 'review');
+  const view = () => ({ ...db.view(handle), live: false, exportDigest: null });
+  const pending = view();
+  db.deny(handle, proposalId);
+  let next = view();
+  const url = await endpoint(t, (req, res) => {
+    req.resume();
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(req.url === '/api/mode' ? { live: false } : next));
+  });
+  const intent = createBankClient({ port: Number(new URL(url).port) }).prepare(source);
+  const first = await intent.send();
+  assert.equal(first.receipt.status, 'denied');
+  first.receipt = pending.receipt;
+  next = pending;
+  await assert.rejects(intent.send(), /decision changed/);
+  next = view();
+  next.preview!.proposalId = randomUUID();
+  await assert.rejects(intent.send(), /proposal changed/);
+  next = view();
+  assert.equal((await intent.send()).receipt.status, 'denied');
+});
