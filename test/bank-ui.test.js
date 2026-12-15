@@ -42,3 +42,16 @@ test('bank comparison ignores record ordering and tracks removal and flag change
   reordered.credits.shift()
   assert.deepEqual(changes(original,reordered), ['T4'])
 })
+
+import {lineSummary} from '../public/bank/app.js'
+
+test('comparison distinguishes withheld, missing and absent IDs without fabricating amounts', () => {
+  const row = packet => lines({packet,report:review(packet)}).get('T4')
+  const absent = sample()
+  absent.credits.pop()
+  assert.equal(lineSummary(row(absent)), 'Absent · Flagged')
+  absent.flaggedIds.pop()
+  assert.equal(lineSummary(row(absent)), 'No record')
+  assert.equal(lineSummary(row(sample('conflict'))), 'Withheld · Flagged')
+  assert.equal(lineSummary(row(sample('decoy'))), 'Owner missing · ₹40,000.00 · Flagged')
+})

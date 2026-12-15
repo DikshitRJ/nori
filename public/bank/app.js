@@ -348,13 +348,23 @@ export function lines({packet,report}) {
     const t = report.transfers.find(t=>t.transactionId===id)
     const senders = unique(rows.map(r=>r.senderId)).sort()
     const names = unique(rows.map(r=>r.displayName).filter(Boolean)).sort()
-    const state = t ? verdicts[t.verdict] : rows.length ? 'Excluded' : 'Absent'
+    const issues = report.exclusions.filter(e=>e.transactionId===id)
+    const state = t ? verdicts[t.verdict] : issues.some(e=>e.reason==='conflicting_duplicate')
+      ? 'Withheld' : rows.length ? 'Excluded' : 'Absent'
+    const flag = packet.flaggedIds.indexOf(id)
     const keys = rows.map(recordKey).sort()
     const links = t ? [...t.ownerIds,...t.relationshipIds,...t.assertionIds].map(key=>evidence.get(key)).sort() : []
-    const sig = JSON.stringify([keys,links,state,t?.role,t?.personId,packet.flaggedIds.includes(id),
-      report.exclusions.filter(e=>e.transactionId===id).map(e=>e.reason).sort()])
-    return [id,{rows,t,senders,names,state,sig}]
+    const sig = JSON.stringify([keys,links,state,t?.role,t?.personId,flag >= 0, issues.map(e=>e.reason).sort()])
+    return [id,{rows,t,senders,names,state,sig,issues,flag}]
   }))
+}
+
+export function lineSummary(line) {
+  if (!line) return 'No record'
+  const parts = [line.state]
+  if (line.t) parts.push(money(line.t.paise))
+  if (line.flag >= 0) parts.push('Flagged')
+  return parts.join(' · ')
 }
 
 function compare() {
@@ -370,7 +380,7 @@ function compare() {
     const nameDiff = sameName && left.senders.join()!==right.senders.join()
     return html`<button class="difference" data-pair="${id}">
       <b>${id} ${nameDiff?'· Same name, different sender ID':'· Inspect difference ↗'}${nameDiff ? html`<small>${left.names[0]}</small>` : ''}</b>
-      ${[left,right].map((line,i)=>html`<span>${i?'B':'A'} · ${line?.rows.map(r=>r.rowId).join(', ')||'—'} · ${line?.senders.join(', ')||'—'} · ${line?.state||'No row'}</span>`)}
+      ${[left,right].map((line,i)=>html`<span>${i?'B':'A'} · ${line?.rows.map(r=>r.rowId).join(', ')||'—'} · ${line?.senders.join(', ')||'—'} · ${lineSummary(line)}</span>`)}
     </button>`
   })
   box.innerHTML = html`
@@ -453,7 +463,9 @@ function comparePair(e) {
   open('Compare · '+id,html`<div class="paired">${cases.map(c=>{
     const {data} = c, line = lines(data).get(id)
     return html`<div><h2>Case ${c.slot}</h2>
-      ${line?.t ? trace(data,line.t):html`<p>${line?.state || 'No row'}</p>`}
+      ${line?.t ? trace(data,line.t):html`<p>${lineSummary(line)}</p>`}
+      ${line && line.flag >= 0 && !line.t ? sourceRecord(data,'/flaggedIds/'+line.flag) : ''}
+      ${line?.issues.map(issue=>html`<p>${issue.creditIds.join(', ')} · ${exclusionLabels[issue.reason]}</p>`)}
       ${line?.rows.filter(r=>!line.t?.creditIds.includes(r.rowId)).map(row=>sourceRecord(data,row.rowId))}</div>`
   })}</div>`)
 }
