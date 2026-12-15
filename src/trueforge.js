@@ -32,8 +32,8 @@ export async function configure(token, send = request) {
   if (!Array.isArray(tools) || tools.map(tool => tool.name).sort().join() !== expected.join()) {
     throw new Error('TrueForge did not discover the expected tool set.');
   }
-  await send('agents', agent);
-  const saved = await send('agents/' + agent.name);
+  const created = await send('agents', agent);
+  const saved = await send('agents/' + created.id);
   const servers = saved?.manifest?.mcp_servers;
   if (servers?.length !== 1 || servers[0].name !== 'creditmatch'
     || !servers[0].require_approval_for_tools?.includes('apply_register')) {
