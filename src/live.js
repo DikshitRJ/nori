@@ -19,7 +19,8 @@ async function checkModel() {
 async function main() {
   await checkModel();
   const token = randomBytes(32).toString('hex');
-  const server = createApp({ token, bankPath: registerPath(true), launchBank, launchLoan, launch: launchSession, progress: sessionProgress });
+  let ready = false;
+  const server = createApp({ token, ready: () => ready, bankPath: registerPath(true), launchBank, launchLoan, launch: launchSession, progress: sessionProgress });
   server.listen(Number(new URL(desk).port), '127.0.0.1');
   await once(server, 'listening');
   let runtime;
@@ -31,6 +32,7 @@ async function main() {
     runtime = await startRuntime();
     await configure(token);
     await configureLoan(token);
+    ready = true;
     console.log('Nori · LoanLens ready at ' + desk + '/loanlens/');
     console.log('Nori · CreditMatch ready at ' + desk + '/creditmatch/');
     console.log('Nori · Inbound transfer review ready at ' + desk);
@@ -39,6 +41,7 @@ async function main() {
       throw new Error('TrueForge stopped unexpectedly.');
     })]);
   } finally {
+    ready = false;
     server.close();
     server.closeAllConnections();
     await runtime?.close();

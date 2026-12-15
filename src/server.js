@@ -30,7 +30,7 @@ const files = new Map([
   ]),
 ]);
 
-export function createApp({ register = createRegister(), token, launch = null, progress = null, launchLoan = null, launchBank, bankPath, bankNow } = {}) {
+export function createApp({ register = createRegister(), token, launch = null, progress = null, launchLoan = null, launchBank, bankPath, bankNow, ready = () => true } = {}) {
   const mode = { live: Boolean(token) };
   const sessions = new Map();
   const loans = createLoanDesk();
@@ -41,6 +41,16 @@ export function createApp({ register = createRegister(), token, launch = null, p
     try {
       guard(req, res);
       const path = req.url.split('?')[0];
+      if (req.method === 'GET' && path === '/api/ready') {
+        const available = Boolean(ready());
+        return json(res, available ? 200 : 503, { ...mode, ready: available });
+      }
+      // The runtime needs its discovery endpoint before it can confirm the
+      // approval policy. Do not create sessions during that interval.
+      if (req.method === 'POST' && ['/api/bank', '/api/loanlens', '/api/cases'].includes(path) && !ready()) {
+        res.setHeader('retry-after', '2');
+        throw new HttpError(503, 'The review service is not ready. No case started.');
+      }
       if (path === '/bank-mcp' || path === '/api/bank' || path.startsWith('/api/bank/')) {
         return await bank.route(req, res, path);
       }
