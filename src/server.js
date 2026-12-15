@@ -30,7 +30,7 @@ const files = new Map([
   ]),
 ]);
 
-export function createApp({ register = createRegister(), token, launch = null, progress = null, launchLoan = null, launchBank, bankPath, bankNow, ready = () => true } = {}) {
+export function createApp({ register = createRegister(), token, modelMode = null, launch = null, progress = null, launchLoan = null, launchBank, bankPath, bankNow, ready = () => true } = {}) {
   const mode = { live: Boolean(token) };
   const sessions = new Map();
   const loans = createLoanDesk();
@@ -100,7 +100,12 @@ export function createApp({ register = createRegister(), token, launch = null, p
         return handleMcp(req, res, register, req.method === 'POST' ? await readJson(req) : null);
       }
       if (req.method === 'GET') {
-        if (path === '/api/mode') return json(res, 200, mode);
+        if (path === '/api/mode') {
+          // Only expose routing labels, never the provider manifest or tenant settings.
+          const provider = mode.live && ['gateway', 'ollama'].includes(modelMode) ? modelMode : null;
+          const ontology = process.env.NORI_BANK_ONTOLOGY === 'rust' ? 'rust' : 'typescript';
+          return json(res, 200, { ...mode, provider, ontology });
+        }
         const id = path.match(/^\/api\/cases\/([a-f0-9-]{36})$/)?.[1];
         if (id) {
           const result = view(id);

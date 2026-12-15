@@ -25,7 +25,7 @@ async function main() {
   }
   const token = randomBytes(32).toString('hex');
   let ready = false;
-  const server = createApp({ token, ready: () => ready, bankPath: registerPath(true), launchBank, launchLoan, launch: launchSession, progress: sessionProgress });
+  const server = createApp({ token, modelMode: modelConfig.mode, ready: () => ready, bankPath: registerPath(true), launchBank, launchLoan, launch: launchSession, progress: sessionProgress });
   server.listen(Number(new URL(desk).port), '127.0.0.1');
   await once(server, 'listening');
   let runtime;

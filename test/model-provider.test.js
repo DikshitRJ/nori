@@ -28,3 +28,13 @@ test('refuse credential-bearing or foreign endpoints and missing gateway keys', 
   assert.throws(() => modelSettings({ ...gateway, NORI_GATEWAY_API_KEY: '' }), /setup:gateway/);
   assert.deepEqual(modelSettings({}).allowedHosts, ['127.0.0.1']);
 });
+
+test('Gateway live startup skips local model discovery', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const check = `
+    import { checkModel } from './src/live.js';
+    const local = await checkModel(() => { throw new Error('Unexpected Ollama lookup'); });
+    if (local !== undefined) throw new Error('Unexpected local model');
+  `;
+  execFileSync(process.execPath, ['--input-type=module', '-e', check], { env: gateway });
+});

@@ -88,3 +88,14 @@ test('runtime discovery is reachable while all new desks wait for approval setup
   ready = true;
   assert.deepEqual(await (await get('/api/ready')).json(), { live: true, ready: true });
 });
+
+test('mode identifies the configured inference path without exposing provider settings', async t => {
+  const ontology = process.env.NORI_BANK_ONTOLOGY === 'rust' ? 'rust' : 'typescript';
+  for (const [token, modelMode, provider] of [
+    [undefined, 'gateway', null], [randomUUID(), 'gateway', 'gateway'],
+    [randomUUID(), 'ollama', 'ollama'], [randomUUID(), 'private-tenant', null],
+  ]) {
+    const { get } = await fixture(t, { token, modelMode });
+    assert.deepEqual(await (await get('/api/mode')).json(), { live: Boolean(token), provider, ontology });
+  }
+});

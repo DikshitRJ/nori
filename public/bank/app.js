@@ -58,8 +58,13 @@ async function request(url, body, text = false, requestKey) {
   return data
 }
 
+let runtimeMode
 function modeLabel(live) {
-  $('#mode').textContent = live ? 'TrueForge · Local evidence view' : 'Local rehearsal · No AI'
+  const provider = runtimeMode?.provider
+  const model = provider === 'gateway' ? 'Gateway' : provider === 'ollama' ? 'Ollama' : 'Live session'
+  const evidence = runtimeMode?.ontology === 'rust' ? 'Rust' : 'TypeScript'
+  const label = live ? 'TrueForge · ' + model : 'Local rehearsal · No AI'
+  $('#mode').textContent = runtimeMode?.ontology ? label + ' · ' + evidence : label
 }
 
 export function setDraft(c, text, name) {
@@ -1016,6 +1021,9 @@ if (inspector) {
   })
   $('#comparison').addEventListener('click',comparePair)
   cases.forEach(setup)
-  request('/api/mode').then(({live})=>modeLabel(live))
+  request('/api/mode').then(value => {
+    runtimeMode = value
+    modeLabel(value.live)
+  })
     .catch(()=>{ $('#mode').textContent='Mode unavailable' })
 }
