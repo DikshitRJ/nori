@@ -70,9 +70,18 @@ Each live case has its own TrueForge session and MCP connection with a random be
 
 The preview says **documented** when only a review of documented links remains. Any exception leads to **unresolved**. An analyst may approve either status. A **pending** receipt means the register has no recorded decision. **Denied** leaves the report unfiled. Invalid input stops before a proposal is created.
 
-The [register](src/bank/store.ts) stores the packet and preview separately from filings. It binds the selected action and report to the original input digest. Repeating a successful submission with the same proposal returns the existing receipt. A new upload gets its own case handle, even when the file is identical.
+The [register](src/bank/store.ts) stores the packet and preview separately from filings. It binds the selected action and report to the original input digest. Repeating a successful submission with the same proposal returns the existing receipt. An intentional new upload gets its own handle. If a response is lost, retry the unchanged draft in the same tab. The saved request key recovers the original case. Editing or replacing the draft starts a new submission.
 
-The live bank register uses a local SQLite file under `.live/`. Treat that directory as private even after stopping the service. The demo trusts the local TrueForge host to enforce the approval decision. Keep it on loopback.
+The live register persists in local SQLite under `.live/`. Treat that directory as private. The desk checks TrueForge’s native approval against the specific proposal before filing. Connector access ends after one hour or a server restart. Use this demo only on a trusted machine on loopback.
+
+### Investigate and verify
+
+| Question | How to check |
+| --- | --- |
+| What did the alert cover? | [Reconcile flagged and other credits](docs/bank-analysis.md). Inspect daily activity, sender shares and dated evidence gaps. |
+| Which link changes the finding? | [Test an evidence omission](docs/bank-sensitivity.md). This read-only comparison leaves the approved record intact. |
+| Is the saved file the one I approved? | [Verify an export](docs/bank-verification.md) with the original packet and a separately retained digest. |
+| Did the register survive a restart? | [Check the SQLite history](docs/bank-storage.md) and [reconcile workload totals](docs/bank-register.md). |
 
 ## Check the results
 
