@@ -36,11 +36,29 @@ function figures({ report: r }: Snapshot) {
 export function inspectCase(s: Snapshot) {
   const { caseId, from, to, recipientId, recipientPersonId, flaggedIds } = s.packet;
   const { transfers, exclusions, missingFlags } = s.report;
-  return {
+  const ledger = {
     caseId, from, to, recipientId, recipientPersonId, flaggedIds, alertSource: '/alertReason',
     ...figures(s), exclusions, missingFlags,
     columns: ['transactionId', 'date', 'senderId', 'paise', 'flagged', 'creditIds'],
     credits: transfers.map(t => [t.transactionId, t.date, t.senderId, t.paise, t.flagged, t.creditIds]),
+  };
+  if (Buffer.byteLength(JSON.stringify(ledger)) <= 7168) return ledger;
+  // Long identifiers can consume the entire model context. Keep complete
+  // records in the desk and explicitly label bounded MCP views.
+  return {
+    caseId, from, to, recipientId, recipientPersonId, ...figures(s),
+    detail: 'Summary only. Check all rows and exclusions in the case desk before approval.',
+    sources: ['/credits', '/flaggedIds', '/recipientId', '/from', '/to'],
+    coverage: {
+      inputCredits: s.packet.credits.length, countedTransfers: transfers.length,
+      countedFlags: transfers.filter(t => t.flagged).length, flags: flaggedIds.length,
+      missingFlags: missingFlags.length,
+      outsidePeriod: exclusions.filter(e => e.reason === 'outside_period').length,
+      wrongRecipient: exclusions.filter(e => e.reason === 'wrong_recipient').length,
+      withheldGroups: exclusions.filter(e => e.reason === 'conflicting_duplicate').length,
+    },
+    firstExcluded: exclusions.slice(0, 3).map(e => ({ ...e, creditIds: e.creditIds.slice(0, 3) })),
+    firstMissingFlags: missingFlags.slice(0, 3),
   };
 }
 
