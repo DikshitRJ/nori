@@ -17,7 +17,7 @@ export async function readLocal(url: string, signal: AbortSignal, upload?: Uploa
   if (upload) {
     if (!/^http:\/\/127\.0\.0\.1:\d{1,5}\/api\/bank$/.test(url) ||
         !/^[A-Za-z0-9_-]{16,96}$/.test(upload.key)) throw new BankClientError('invalid');
-  } else if (!/^http:\/\/127\.0\.0\.1:\d{1,5}\/api\/(?:mode|bank\/[0-9a-f-]{36}\/observation)$/.test(url)) {
+  } else if (!/^http:\/\/127\.0\.0\.1:\d{1,5}\/api\/(?:mode|bank\/[0-9a-f-]{36}\/(?:observation|filing\.json))$/.test(url)) {
     throw new BankClientError('invalid');
   }
   try {
@@ -48,7 +48,8 @@ export async function readLocal(url: string, signal: AbortSignal, upload?: Uploa
     }
     try {
       const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
-      return JSON.parse(text);
+      // Preserve the exact bytes for canonical export verification.
+      return url.endsWith('/filing.json') ? text : JSON.parse(text);
     } catch {
       throw new BankClientError('invalid');
     }

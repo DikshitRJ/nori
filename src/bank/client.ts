@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { verifyFiling } from './verify.ts';
 import { filing } from './filing.ts';
 import { readLocal } from './client-http.ts';
 export { BankClientError } from './client-http.ts';
@@ -100,5 +101,20 @@ export function createBankClient({ live = false, port = live ? 4281 : 4280, time
     return Object.freeze({ key, digest: sha(source), send });
   }
 
-  return { resume, prepare };
+  async function readFiling(view: BankView, source: string,
+      { signal, expectedDigest }: RequestOptions & { expectedDigest?: string } = {}) {
+    const { handle, receipt, exportDigest, digest } = view;
+    caseId(handle);
+    if (view.live !== live || !receipt.applied || !exportDigest || digest !== sha(source) ||
+        (expectedDigest !== undefined && expectedDigest !== exportDigest)) {
+      throw new Error('A matching confirmed filing is required.');
+    }
+    const text: string = await readLocal(origin + '/api/bank/' + handle + '/filing.json', limit(signal));
+    const check = verifyFiling(source, text, exportDigest);
+    if (check.mode !== (live ? 'trueforge' : 'rehearsal') ||
+        !isDeepStrictEqual(JSON.parse(text).receipt, receipt)) throw new Error('Filing receipt changed.');
+    return text;
+  }
+
+  return { resume, prepare, readFiling };
 }

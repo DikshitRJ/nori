@@ -139,3 +139,21 @@ test('readback separates unresolved approved filings from denials with no export
   }
   assert.equal(calls.filter(c => c.includes('/decision')).length, 2);
 });
+
+test('filing export uses original packet, anchored bytes and the exact receipt', async t => {
+  const { client, post, calls } = await fixture(t);
+  const intent = client.prepare(source);
+  const draft = await intent.send();
+  await assert.rejects(client.readFiling(draft, source), /confirmed filing/);
+  const approved = await post('/api/bank/' + draft.handle + '/decision',
+    JSON.stringify({ decision: 'approve', proposalId: draft.preview?.proposalId }));
+  const filed = await intent.send();
+  await assert.rejects(client.readFiling(filed, source, { expectedDigest: '0'.repeat(64) }), /confirmed filing/);
+  await assert.rejects(client.readFiling(filed, source + ' '), /confirmed filing/);
+  const text = await client.readFiling(filed, source, { expectedDigest: approved.exportDigest });
+  assert.deepEqual(JSON.parse(text).receipt, approved.receipt);
+  assert.equal(calls.filter(c => c.endsWith('/filing.json')).length, 1);
+  const changed = structuredClone(filed);
+  if (changed.receipt.applied) changed.receipt.receiptId = randomUUID();
+  await assert.rejects(client.readFiling(changed, source), /receipt changed/);
+});
