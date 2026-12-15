@@ -336,7 +336,12 @@ function register({view, denied}) {
       <p>${preview.reason} Review the exceptions before trying a new batch.</p>` : html`
       <p class="muted">Only these registrations will be marked paid. Preview valid until
         <time datetime="${preview.expiresAt}">${new Date(preview.expiresAt).toLocaleTimeString()}</time> local time.</p>
-      ${live ? html`<p>Approve or deny this action in your TrueForge session. Refresh the register here to read back the result.</p>`
+      ${live ? html`<div>
+        <p class="muted">Compare both IDs with the TrueForge request before approving.</p>
+        <p>Case <code>${view.caseId}</code></p>
+        <p>Proposal <code>${preview.proposalId}</code></p>
+        <p>Decide in TrueForge, then refresh the register here.</p>
+      </div>`
         : html`<div class="actions">
           <button data-act="approve" class="primary">Approve mock update</button>
           <button data-act="deny">Deny</button>
@@ -373,7 +378,7 @@ function handoff({view}) {
     <p class="muted">${live
       ? view.uncertain
         ? 'Turn status unknown. Check the session before doing anything else. Do not resubmit.'
-        : 'The agent is running in TrueForge. Review its tool calls and decide there. This page shows the rule-based report.'
+        : 'This case has a dedicated TrueForge session. Review its tool calls and decide there. This page shows the rule-based report.'
       : 'Preview only. This local server is in rehearsal mode. Start the live server and reload the batch to get a connected case ID.'}</p>
     ${live ? html`<details data-panel="handoff"><summary>Show instruction and case ID</summary>${prompt}</details>` : prompt}
     <p role="status" id="copied"></p>
