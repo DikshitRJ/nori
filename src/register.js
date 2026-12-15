@@ -56,6 +56,30 @@ export function createRegister({
         bank: entry.batch.bank.filter(row => bankIds.has(row.id)),
       });
     }
+    if (name === 'preview_register') {
+      const changes = result.rows.filter(row => row.status === 'verified');
+      if (!changes.length || entry.receipt) {
+        return {
+          caseId, version: entry.version, proposalId: null, expiresAt: null,
+          changes: [], registrationIds: [], verifiedPaise: result.verifiedPaise,
+          reason: entry.receipt ? 'Already applied. Read the receipt.' : 'No verified registrations.',
+        };
+      }
+      // Re-requesting an active preview must not extend its approval window.
+      if (!entry.proposal || time >= entry.proposal.deadline) {
+        const deadline = Math.min(entry.deadline, time + proposalTtlMs);
+        entry.proposal = {
+          deadline,
+          view: {
+            caseId, version: entry.version, proposalId: randomUUID(),
+            expiresAt: new Date(deadline).toISOString(),
+            changes, registrationIds: changes.map(row => row.registration),
+            verifiedPaise: result.verifiedPaise,
+          },
+        };
+      }
+      return structuredClone(entry.proposal.view);
+    }
     throw new ToolError('Tool unavailable.');
   }
 
