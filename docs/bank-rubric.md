@@ -8,11 +8,11 @@ Use a fresh synthetic file for each run. Start with [ordinary.json](../examples/
 
 Every answer has three amounts, used under these names throughout Nori's docs:
 
-| Name | Meaning |
-| --- | --- |
-| **Counted** | In-scope credits, one per transaction ID. |
-| **Documented family** | The part of Counted whose transfers have status `family`. |
-| **Without documented family link** | Counted minus Documented family. |
+| Name | Label on the desk | Line in the filed report | Meaning |
+| --- | --- | --- | --- |
+| **Counted** | Counted | `Counted … paise` | In-scope credits, one per transaction ID. |
+| **Documented family** | Family | `Documented family … paise` | The part of Counted whose transfers have status `family`. |
+| **Without documented family link** | Other or unverified | `Without that link … paise` | Counted minus Documented family. |
 
 All answers are integer paise. The desk shows rupees: 100 paise = ₹1, so 16,000,000 paise = ₹1,60,000.
 
