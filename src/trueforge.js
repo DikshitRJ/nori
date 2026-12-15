@@ -1,7 +1,9 @@
+import { bankTrace } from './bank/trace.js';
+import { bankTools, reviewText } from './bank/tools.ts';
 import { checkNote } from './note-trace.js';
 import { verifyTrace } from './trace.js';
 import { loanTools } from './loan.js';
-import { agent, loanAgent, provider } from './agent.js';
+import { agent, loanAgent, provider, bankAgent } from './agent.js';
 import { toolDefinitions } from './tools.js';
 
 export const forge = 'http://127.0.0.1:18891';
@@ -27,6 +29,11 @@ export async function configure(token, send = request) {
 
 export async function configureLoan(token, send = request) {
   await connect(send, token, loanAgent, '/loan-mcp', loanTools, 'record_note');
+}
+
+export async function launchBank(instruction, token, name, send = request) {
+  await connect(send, token, bankAgent(name), '/bank-mcp', bankTools, 'submit_case_report');
+  return launchSession(instruction, send, name);
 }
 
 async function connect(send, token, spec, path, definitions, write) {
@@ -82,13 +89,15 @@ export async function sessionProgress(agentUrl, snapshot, send = request) {
   const state = events.findLast(e => e.type === 'turn.created' || e.type === 'turn.update' || e.type === 'turn.done');
   const metrics = state?.state?.metrics;
   const completed = state?.type === 'turn.done' && snapshot;
+  const bank = snapshot?.handle ? bankTrace(events, snapshot) : null;
   const loan = completed && snapshot.preview?.note;
   const clean = value => String(value ?? '').trim().replace(/\s+/g, ' ');
   const approval = events.findLast(e => e.type === 'user.tool_approval');
   return {
     status: state?.state?.status ?? 'unknown',
-    decision: approval?.approval?.status ?? null,
-    verification: completed ? (loan ? checkNote : verifyTrace)(events, snapshot) : null,
+    decision: bank ? bank.decision : approval?.approval?.status ?? null,
+    verification: completed ? (bank?.verification ?? (loan ? checkNote : verifyTrace)(events, snapshot)) : null,
+    ...(completed && bank ? { textMatches: clean(state.state?.output?.content) === clean(reviewText(snapshot)) } : {}),
     ...(loan ? { textMatches: clean(state.state?.output?.content) === clean(snapshot.reviewText) } : {}),
     hasSummary: state?.type === 'turn.done' ? Boolean(state.state?.output?.content?.trim()) : null,
     seconds: start && state?.type === 'turn.done'

@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { bankConnector, bankTools, instruction } from '../src/bank/tools.ts';
+import { createBankStore } from '../src/bank/store.ts';
+import { bankTrace } from '../src/bank/trace.js';
+import { launchBank } from '../src/trueforge.js';
+
+const sample = readFileSync(new URL('../examples/bank/decoy.json', import.meta.url), 'utf8');
+
+test('bank setup checks approval before sending a single fixed instruction', async () => {
+  const name = 'bank-test';
+  let saved: unknown;
+  const sent: string[] = [];
+  const send = async (path: string, body: any) => {
+    if (path.endsWith('/tools')) return bankTools();
+    if (path === 'agents') {
+      saved = body;
+      return { id: name };
+    }
+    if (path === 'agents/' + name) return saved;
+    if (path === 'sessions') return { id: 'current' };
+    if (path.endsWith('/turns')) sent.push(body.input[0].content);
+  };
+  await launchBank(instruction, randomUUID(), name, send);
+  assert.deepEqual(sent, [instruction]);
+  await assert.rejects(launchBank(instruction, randomUUID(), name, async (path: string, body: any) =>
+    path === 'agents/' + name ? { manifest: { mcp_servers: [{ name }] } } : send(path, body)), /approval/);
+  assert.deepEqual(sent, [instruction]);
+});
+
+test('trace binds exact evidence, proposal, connector, native vote and readback', t => {
+  const store = createBankStore();
+  t.after(() => store.close());
+  const handle = store.load(sample);
+  const { call } = bankConnector(store, handle);
+  const serverName = 'bank-synthetic';
+  const events: any[] = [];
+  const invoke = (name: string, args = {}) => {
+    const id = name;
+    const tool = { id, tool_info: { server_name: serverName }, function: { name, arguments: JSON.stringify(args) } };
+    events.push({ type: 'model.message', tool_calls: [tool] });
+    if (name === 'submit_case_report') {
+      events.push({ type: 'tool.approval_required', tool_calls: [{ id }] },
+        { type: 'user.tool_approval', tool_call_id: id, approval: { status: 'allow' } });
+    }
+    const value = call(name, args);
+    events.push({ type: 'tool.response', tool_call_id: id, content: JSON.stringify(value) });
+  };
+  assert.throws(() => call('preview_report', { actionId: 'missing_owner' }));
+  invoke('inspect_case');
+  invoke('inspect_evidence');
+  invoke('preview_report', { actionId: 'missing_owner' });
+  invoke('submit_case_report', { proposalId: store.view(handle).preview?.proposalId });
+  invoke('read_receipt');
+  const snapshot = { ...store.view(handle), serverName };
+  assert.deepEqual(bankTrace(events, snapshot), { decision: 'allow', verification: 'Approved report and receipt match' });
+  assert.equal(bankTrace(events.slice(0, -1), snapshot).verification, 'Receipt readback unconfirmed');
+  assert.equal(bankTrace(events, { ...snapshot, serverName: 'bank-unrelated' }).decision, null);
+  for (const remove of ['tool.approval_required', 'user.tool_approval']) {
+    assert.equal(bankTrace(events.filter(e => e.type !== remove), snapshot).decision, null);
+  }
+  for (const field of ['inspect_case', 'inspect_evidence', 'preview_report']) {
+    const copy = structuredClone(events);
+    copy.find(e => e.tool_call_id === field).content = '{}';
+    assert.equal(bankTrace(copy, snapshot).decision, null);
+  }
+  const vote = events.find(e => e.type === 'user.tool_approval');
+  assert.equal(bankTrace([...events, vote], snapshot).decision, null);
+  vote.tool_call_id = 'unrelated';
+  assert.equal(bankTrace(events, snapshot).decision, null);
+});
+
+test('proposal lifetime ends at ten minutes and untrusted prose stays outside model tools', t => {
+  let now = Date.now();
+  const store = createBankStore(':memory:', () => now);
+  t.after(() => store.close());
+  const packet = JSON.parse(sample);
+  packet.alertReason = packet.credits[0].displayName = 'untrusted-text';
+  packet.evidence.push({ type: 'assertion', rowId: 'A2', transactionId: 'T4',
+    claim: 'untrusted-text', from: packet.from, to: packet.to });
+  const handle = store.load(JSON.stringify(packet));
+  const { call } = bankConnector(store, handle);
+  for (const name of ['inspect_case', 'inspect_evidence', 'read_receipt']) {
+    assert.doesNotMatch(JSON.stringify(call(name)), /untrusted-text/);
+  }
+  const { proposalId } = store.preview(handle, 'missing_owner');
+  now += 600000;
+  assert.throws(() => store.submit(handle, proposalId), /expired/);
+  assert.equal(store.view(handle).receipt.applied, false);
+});

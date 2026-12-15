@@ -1,13 +1,21 @@
 # Dependencies and reuse
 
-The two desks use six synthetic JSON examples and synthetic tests. The cloned LoanLens application and JSON source mapper are adapted below. No third-party applicant data or bank exports are included.
+The primary [bank review desk](../README.md) and the separate [CreditMatch](tools.md) and [LoanLens](dossiers.md) workflows use synthetic examples and tests. No third-party applicant data or bank exports are included.
 
 | Component | Use | License and upstream |
 | --- | --- | --- |
-| Node.js 24.19.0 | Server, matching, MCP transport and tests | [MIT with bundled third-party notices](https://github.com/nodejs/node/blob/v24.19.0/LICENSE) |
+| Node.js 24.19.0 | Server, TypeScript execution, review logic, SQLite register, MCP transport and tests | [MIT with bundled third-party notices](https://github.com/nodejs/node/blob/v24.19.0/LICENSE) |
 | TrueForge 0.189.0 | External agent runtime, REST session API, MCP client, native approval and session UI | [TrueFoundry, MIT](https://github.com/truefoundry/trueforge/blob/v0.189.0/LICENSE) · [notice](../notices/TrueForge-MIT.txt) · [npm release](https://www.npmjs.com/package/@truefoundry/trueforge/v/0.189.0) |
 | Ollama 0.34.2 | Local OpenAI-compatible provider for TrueForge | [MIT](https://github.com/ollama/ollama/blob/v0.34.2/LICENSE) · [API](https://docs.ollama.com/api/openai-compatibility) |
 | Qwen3.5 9B, Q4_K_M | Local model for tool selection and explanations | [Apache 2.0 model card](https://huggingface.co/Qwen/Qwen3.5-9B) · [Ollama distribution](https://ollama.com/library/qwen3.5:9b) |
+
+## Bank review
+
+Node runs the [TypeScript parser](../src/bank/parse.ts) and [review engine](../src/bank/engine.ts) directly. The parser uses the adapted JSON source mapper below to reject duplicate keys and check amount tokens before accepting a packet. The [bank desk](../public/bank/app.js) uses browser APIs. The React build and Python interpreter serve the separate LoanLens workflow.
+
+The [mock register](../src/bank/store.ts) uses Node’s built-in `node:sqlite` module. Live data stays in a SQLite file under the ignored `.live/` directory. The [bank scorer](../eval/bank-score.ts) uses in-memory databases. Neither mode requires a separate database service.
+
+Each live bank case uses a dedicated TrueForge session and a case-specific MCP bearer credential. TrueForge handles model calls and the native approval gate for `submit_case_report`. The agent chooses a follow-up from the actions returned by the service. Amounts, relationship checks and source IDs come from the deterministic reviewer.
 
 ## LoanLens application
 

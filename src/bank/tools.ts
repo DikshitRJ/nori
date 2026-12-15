@@ -1,0 +1,111 @@
+import { ToolError } from '../tools.js';
+import type { BankStore, Snapshot } from './store.ts';
+
+export const instruction = 'Review the loaded case. Account for all supplied records, verify the flagged transfers against their evidence, and prepare a cited case report. Preview the report, request approval once to file it in the mock register, and verify the receipt if approved.';
+
+const specs = [
+  ['inspect_case', 'Read the scoped ledger, alert coverage, excluded records and totals in paise.'],
+  ['inspect_evidence', 'Check dated links for all senders. Returns supported follow-ups in priority order.'],
+  ['preview_report', 'Prepare the cited report using the first supported action ID.', 'actionId'],
+  ['submit_case_report', 'Request native approval once to file exactly the previewed mock report.', 'proposalId'],
+  ['read_receipt', 'Check filing state and read the canonical cited reviewText.'],
+];
+
+export function bankTools() {
+  return specs.map(([name, description, field]) => {
+    const write = name === 'submit_case_report';
+    return {
+      name, description,
+      inputSchema: {
+        type: 'object', additionalProperties: false,
+        properties: field ? { [field]: { type: 'string', minLength: 1, maxLength: 64 } } : {},
+        required: field ? [field] : [],
+      },
+      annotations: { readOnlyHint: !write, destructiveHint: write, idempotentHint: true, openWorldHint: false },
+    };
+  });
+}
+
+// Never put assertion prose, display names or alert text in the model context.
+// The desk shows them next to the original rows. Every row is in the filed report.
+function figures({ report: r }: Snapshot) {
+  const { ledgerPaise, familyPaise, unattributedPaise, partial } = r;
+  return { ledgerPaise, familyPaise, unattributedPaise, partial, fundsOrigin: 'unverified', alert: 'open' };
+}
+
+export function inspectCase(s: Snapshot) {
+  const { caseId, from, to, recipientId, recipientPersonId, flaggedIds } = s.packet;
+  const { transfers, exclusions, missingFlags } = s.report;
+  return {
+    caseId, from, to, recipientId, recipientPersonId, flaggedIds, alertSource: '/alertReason',
+    ...figures(s), exclusions, missingFlags,
+    columns: ['transactionId', 'date', 'senderId', 'paise', 'flagged', 'creditIds'],
+    credits: transfers.map(t => [t.transactionId, t.date, t.senderId, t.paise, t.flagged, t.creditIds]),
+  };
+}
+
+export function inspectEvidence({ packet, report }: Snapshot) {
+  // Reuse common paths so one sender with many credits need not repeat every citation.
+  const paths = new Map<string, number>();
+  const links = report.transfers.map(t => {
+    const path = JSON.stringify([t.verdict, t.personId, t.role, t.ownerIds, t.relationshipIds, t.assertionIds]);
+    if (!paths.has(path)) paths.set(path, paths.size);
+    return [t.transactionId, paths.get(path)];
+  });
+  return {
+    links, columns: ['verdict', 'personId', 'role', 'ownership', 'relationship', 'assertionOnly'],
+    paths: Array.from(paths.keys(), path => JSON.parse(path)),
+    evidenceRows: packet.evidence.map((e, i) => [e.rowId, '/evidence/' + i, e.from, e.to]),
+    unusedEvidenceIds: report.unusedEvidenceIds, actions: report.actions,
+  };
+}
+
+export function reviewText(s: Snapshot) {
+  const { report: r, receipt, preview } = s;
+  const action = preview?.action ?? r.actions[0];
+  const cite = (ids: string[]) => ids.length <= 6 ? ids.join(', ') : ids.slice(0, 6).join(', ') + ', see full report';
+  const rows = r.transfers.flatMap(t => t.creditIds);
+  const evidence = new Set(r.transfers.filter(t => t.verdict === 'family').flatMap(t => [...t.ownerIds, ...t.relationshipIds]));
+  return [
+    'Counted' + (r.partial ? ' (partial)' : '') + ' ' + r.ledgerPaise + ' paise [' + (cite(rows) || '/credits') + '].',
+    'Documented family ' + r.familyPaise + ' paise. Without that link ' + r.unattributedPaise +
+      ' paise [' + (cite([...evidence]) || '/evidence') + ', /credits].',
+    ...(r.missingFlags.length ? ['Missing flags [' + cite(r.missingFlags) + '].'] : []),
+    ...(r.exclusions.length ? ['Excluded [' + cite(r.exclusions.flatMap(x => x.creditIds)) + '].'] : []),
+    action.text + ' [' + cite(action.sources) + ']',
+    'Origin of funds unverified. Alert remains open.',
+    receipt.applied ? 'Filed as ' + receipt.status + '. Receipt ' + receipt.receiptId + '.' : 'No filing confirmed.',
+  ].join('\n');
+}
+
+export function bankConnector(store: BankStore, handle: string) {
+  let inspected = false;
+  let traced = false;
+  return {
+    call(name: string, input: unknown = {}) {
+      const spec = bankTools().find(t => t.name === name);
+      const arg = spec?.inputSchema.required[0];
+      const value = arg && (input as Record<string, unknown>)?.[arg];
+      if (!spec || !input || typeof input !== 'object' || Array.isArray(input) ||
+          Object.keys(input).length !== spec.inputSchema.required.length ||
+          (arg && (!Object.hasOwn(input, arg) || typeof value !== 'string' || !value || value.length > 64))) {
+        throw new ToolError('Use only the declared tool arguments.');
+      }
+      const s = store.view(handle);
+      if (name === 'inspect_case') {
+        inspected = true;
+        return inspectCase(s);
+      }
+      if (name === 'read_receipt') return { ...s.receipt, reviewText: reviewText(s) };
+      if (!inspected) throw new ToolError('Inspect the case first.');
+      if (name === 'inspect_evidence') {
+        traced = true;
+        return inspectEvidence(s);
+      }
+      if (!traced) throw new ToolError('Inspect the evidence first.');
+      if (name === 'preview_report') return { ...store.preview(handle, String(value)), ...figures(s) };
+      if (name === 'submit_case_report') return store.submit(handle, String(value));
+      throw new ToolError('Unknown bank tool.');
+    },
+  };
+}

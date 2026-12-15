@@ -1,16 +1,14 @@
 # Nori
 
-Nori includes two separate TrueForge workflows. [CreditMatch](#creditmatch) reconciles event fees. [LoanLens](docs/dossiers.md) checks six synthetic documents and prepares an evidence note. The latter adapts the [cloned LoanLens application](loanlens/ORIGIN.md) across its Python backend and React frontend. Each workflow has its own input format, tools and approval policy. Use one workflow for both judge files.
+Nori helps a bank analyst review an existing alert about incoming transfers. It counts the credits in scope, traces each sender account to its documented owner and checks the owner’s relationship to the recipient on the transfer date. A TrueForge agent chooses a follow-up from the evidence and asks the analyst to approve a report in a local mock register.
 
-## CreditMatch
+**Use synthetic data only.** A documented family link cannot establish the ultimate source of funds. Filing a report leaves the alert open. Nori cannot move money, contact customers, clear alerts or file regulatory reports.
 
-A campus treasurer has a list of registration claims and one account’s direct credits. CreditMatch answers three questions. Which registrations have unique bank evidence? Which need investigation? How much incoming money remains unassigned?
-
-One TrueForge agent uses six MCP tools. The matching engine accounts for every paise. The agent reviews exceptions and proposes a verified-only mock register update. TrueForge must pause for a human decision before that tool runs. **Synthetic data only. Nothing here transfers funds, contacts a registrant or connects to a bank.**
+[Bank input and judging guide](docs/bank-rubric.md) · [Data and scoring](docs/bank-data.md) · [Worked examples](#check-the-bank-examples) · [Other workflows](#other-workflows) · [Dependencies and licenses](docs/dependencies.md)
 
 ## Run the live demo
 
-Use Node.js 24.19 or later in the 24.x line, npm, Python 3.11+ on PATH as python3 and a running [Ollama](https://ollama.com/) service. The tested system used Ollama 0.34.2 on Apple silicon. Allow space and memory for the 9B local model. Download and rehearse before the event. Internet access is needed for installation.
+Use Node.js 24.19 or later in the 24.x line, npm, Python 3.11+ on PATH as `python3` and a running [Ollama](https://ollama.com/) service. The tested setup used Ollama 0.34.2 on Apple silicon. Allow space and memory for the 9B local model. Installation requires internet access.
 
 ```sh
 git clone https://github.com/rizamohamedt/nori.git
@@ -23,17 +21,74 @@ npm run score
 npm run live
 ```
 
-Open [CreditMatch](http://127.0.0.1:4281) or [LoanLens](http://127.0.0.1:4281/loanlens/). The following steps cover CreditMatch. See the [LoanLens input card, instructions and worked examples](docs/dossiers.md) for document review. Wait for the terminal to confirm native approval. Keep the terminal open. No key or environment file is required. Use a dedicated local account on a trusted laptop. Ports 4281 and 18891 must be free. Ollama listens on 11434.
+Use a trusted local machine with ports 4281 and 18891 free. Ollama listens on 11434. No API key or environment file is required. Keep the terminal open and wait for the native approval configuration to finish before opening [Inbound transfer review](http://127.0.0.1:4281/). Stop with Ctrl+C. Keep the local service and its data private.
 
-1. Load one synthetic JSON file into Case A and press **Run in TrueForge**. Repeat immediately for Case B. Each submission gets a separate session with the same [instruction](src/workflow.js) and its own case ID.
-2. Use **View session** on each case. Expand the tools in TrueForge. Compare the proposed registrations, evidence, case and proposal IDs with the desk before deciding. Use **Approve once** or deny. Never enable automatic approval. If the preview is empty, expect no approval prompt.
-3. Click **Refresh register** for the receipt, elapsed time and token usage. The desk displays rupees. The tools and agent use paise. Verify exceptions and totals against the linked rows. A missing receipt means the update is unconfirmed.
+For a rehearsal without Ollama or TrueForge, run `npm start` and open [port 4280](http://127.0.0.1:4280/). **Approve mock filing** and **Deny** simulate the decision locally. Only a live session demonstrates TrueForge approval.
 
-Stop with Ctrl+C. The mock register and isolated TrueForge session store are disposable. For a local rehearsal without Ollama or TrueForge run `npm start` and open [port 4280](http://127.0.0.1:4280). Its simulated decisions cannot demonstrate native approval.
+## Review two cases
 
-## CreditMatch input card
+1. Select **Ordinary** in Case A and **Same name** in Case B. Alternatively, drop one synthetic JSON file into each panel or use **Edit JSON** and **Save draft**. Click **Run case A** and **Run case B**. The same fixed instruction runs in separate sessions.
+2. Open **T4** in the comparison. Both samples show the same sender name, but the account changes from AC1 to AC2. Only AC1 has ownership evidence. Select a transfer or a source ID to inspect the original fields and their JSON paths. **Flagged only** filters the display. **View calculation** still covers every counted transfer.
+3. In each panel choose **Open TrueForge session**. Inspect the tool results and click **Refresh** on the desk to see the preview. Check the totals, proposed follow-up, sources, input digest and proposal ID against that session. Each preview lasts ten minutes.
+4. In TrueForge, choose **Approve once** for the exact filing or choose **Deny** followed by **Submit**. Keep automatic approval disabled. Try approving A and denying B. A denial must leave that report unfiled.
+5. Use **Refresh** again. For an approved filing, verify the report ID, receipt ID, proposal ID, digest and status. Compare the agent’s summary against the cited records. Elapsed time includes human review. Token counts appear when the host supplies them.
 
-Upload one UTF-8 JSON object up to 64 KiB for a single synthetic INR account. Give an inclusive `from` and `to` in YYYY-MM-DD, `currency` equal to `INR`, 1–30 `claims` and 0–30 `bank` rows. Each row needs a unique `id`, `date`, 12-digit `ref` string and positive integer `paise` written as decimal digits without exponent or fraction. A claim also needs `registration` and may have a null reference. A bank row needs `kind` of `CREDIT` or `REVERSAL`. Use invented identifiers only. The [judge’s guide](docs/rubric.md) gives exact limits, precedence, manual answer keys, edge cases and zero-paise tolerance.
+If a launch, decision or filing is unconfirmed, inspect the original session and refresh its receipt. Do not resubmit the packet to recover a lost response. A preview, approval or model message alone cannot confirm a filing. If the summary is missing or disagrees with the checked report, use the original rows and tool trace to investigate.
+
+## Check the bank examples
+
+| Sample | Counted | Documented family | Other or unverified | Expected finding |
+| --- | ---: | ---: | ---: | --- |
+| [Ordinary](examples/bank/ordinary.json) | ₹1,60,000 | ₹1,60,000 | ₹0 | All four transfers link to O1 and R1. Review the documented links. |
+| [Same name](examples/bank/decoy.json) | ₹1,60,000 | ₹1,20,000 | ₹40,000 | Request dated proof of ownership for AC2 on T4. |
+| [Conflicting rows](examples/bank/conflict.json) | ₹1,20,000 | ₹1,20,000 | ₹0 | C4 and C5 differ by one paise. Withhold both, mark the total partial and request corrected entries. |
+
+Each packet is one UTF-8 JSON object up to 128 KiB with a recipient account, recipient person, inclusive dates, alert reason, 1–100 distinct flagged IDs, up to 100 credits and up to 100 evidence rows. Use integer INR paise. The desk displays rupees. The [judge’s guide](docs/bank-rubric.md) includes the exact fields, date rules, limits and manual answer key.
+
+The [review engine](src/bank/engine.ts) excludes other recipients and dates before grouping by transaction ID. Identical financial records count once. Only conflicting in-scope copies make the counted sum partial. A flagged ID absent from every supplied credit is reported separately. A row outside the review period still proves the ID was present in the file.
+
+The family subtotal requires one owner and one qualifying relationship on the booking date. Names and customer claims cannot establish either link. Nori checks consistency within the supplied packet and cannot authenticate its contents.
+
+| Transfer status | What the evidence supports |
+| --- | --- |
+| `family` | A dated ownership record and a parent, sibling, child or spouse link support inclusion in the family subtotal. |
+| `other` | The documented relationship falls outside those four roles. The credit stays in the remainder. |
+| `missing_owner` or `owner_conflict` | No current owner or more than one distinct owner. Stop before checking relationships. |
+| `missing_relationship` or `relationship_conflict` | The owner is known, but evidence for the recipient is missing or the roles disagree. |
+
+## What the bank agent can do
+
+Each live case has its own TrueForge session and MCP connection with a random bearer credential. The local desk displays the source packet. The model receives structured evidence without raw customer assertion text.
+
+| MCP tool | Reviewer check |
+| --- | --- |
+| `inspect_case` | Check the loaded case and its review scope. |
+| `inspect_evidence` | Check the evidence and the available follow-ups against the source rows. |
+| `preview_report` | The agent selects an allowed `actionId`. The service prepares the report from the stored evidence. Compare the proposal ID and input digest. |
+| `submit_case_report` | TrueForge pauses for a human decision before the only tool that files a report. Approval covers the specific preview. |
+| `read_receipt` | Confirm whether that report was filed and compare its identifiers and status with the preview. |
+
+The preview says **documented** when only a review of documented links remains. Any exception leads to **unresolved**. An analyst may approve either status. A **pending** receipt means the register has no recorded decision. **Denied** leaves the report unfiled. Invalid input stops before a proposal is created.
+
+The [register](src/bank/store.ts) stores the packet and preview separately from filings. It binds the selected action and report to the original input digest. Repeating a successful submission with the same proposal returns the existing receipt. A new upload gets its own case handle, even when the file is identical.
+
+The live bank register uses a local SQLite file under `.live/`. Treat that directory as private even after stopping the service. The demo trusts the local TrueForge host to enforce the approval decision. Keep it on loopback.
+
+## Check the results
+
+`npm run score` runs [29 bank cases](eval/bank-cases.ts), [25 CreditMatch cases](eval/cases.js) and [15 LoanLens cases](eval/dossiers.js). The [bank scorer](eval/bank-score.ts) checks 24 valid cases and five expected intake failures. It compares evidence links, follow-up actions and sources, exact paise, unsupported attributions, unexpected writes and receipt consistency on retry. It uses disposable in-memory SQLite registers.
+
+`npm test` runs local Node and Python tests. These checks use no model inference. Assess native approval, model explanations and session timing separately in live TrueForge sessions.
+
+## Other workflows
+
+Use the same workflow for both judge files. Each desk has its own input schema, tools and approval policy.
+
+### CreditMatch
+
+[Open CreditMatch](http://127.0.0.1:4281/creditmatch/) to reconcile registration claims against direct credits for one synthetic INR account. Upload one UTF-8 JSON file up to 64 KiB with inclusive dates, 1–30 claims and 0–30 bank rows. See the [input rules and answer key](docs/rubric.md) and [six-tool contract](docs/tools.md).
+
+Choose **Run in TrueForge**, then **View session**. Verify the registration IDs, bank rows and proposal before approving once or denying. Only verified registrations can enter the in-memory register. A fully held batch should have no approval prompt. Use **Refresh register** to check the receipt. Gross unassigned credits include reversed credits and do not represent a balance.
 
 | Sample | Expected result |
 | --- | --- |
@@ -41,15 +96,6 @@ Upload one UTF-8 JSON object up to 64 KiB for a single synthetic INR account. Gi
 | [Contested](examples/contested.json) | Two competing claims and a ₹50.00 mismatch. Hold all three. ₹800.00 unassigned. |
 | [Repeated](examples/repeated.json) | Count C1 once and flag C3. Propose R1 and R2 for ₹800.00. |
 
-## Check the evidence
+### LoanLens
 
-`npm run score` checks [25 labelled CreditMatch scenarios](eval/cases.js) and reports per-case failures, verification precision and recall, exact citation coverage, amount error and unexpected writes. `npm test` exercises the engine, permutations, HTTP service, MCP, session configuration and receipt handling. The same commands run the Python backend tests and [15 scored LoanLens cases](eval/dossiers.js). Both commands run locally without inference. Judge live model output separately.
-
-See the [tool contract](docs/tools.md), [license and reuse notes](docs/dependencies.md) and [agent configuration](src/agent.js). The local service uses exact reference, date and amount matching. It cannot prove payer identity, resolve splits or settlement delays, or detect a forged statement. Gross unassigned credits include reversed credits. They are not a balance. Each case has an independent in-memory register. Reloading a file creates a new case.
-
-## Live checks and recovery
-
-- A refresh reads the original session. It never starts a new one. [Trace verification](src/trace.js) checks the tool results and approval order against the register. It does not grade model prose. Read the explanation beside the deterministic evidence.
-- A model error or missing answer is an incomplete run. Show the warnings and the last confirmed receipt. Never treat an approval request or a timeout as success. Do not repeat a submission to recover a lost response.
-- An ambiguous reference or a reversal needs human investigation. A valid, fully held file should finish without an approval request. An invalid file stops at the loader with field errors before any inference.
-- One preview lasts ten minutes. Cases expire after one hour. Each submitted file gets an isolated register. Use this demo for one synthetic account per session. The [operator guide](docs/tools.md) covers storage, status and safety limits.
+[Open LoanLens](http://127.0.0.1:4281/loanlens/) to check six synthetic document extracts and prepare a review note. Use **Review documents**, inspect the proposal in TrueForge, then use **Refresh note** after the decision. The workflow never grants or denies credit. See the [input rules and worked examples](docs/dossiers.md) and [upstream application and adaptation notes](loanlens/ORIGIN.md).

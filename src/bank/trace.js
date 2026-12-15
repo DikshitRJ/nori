@@ -1,0 +1,50 @@
+import { isDeepStrictEqual as same } from 'node:util';
+import { inspectCase, inspectEvidence, reviewText } from './tools.ts';
+
+function parse(text) {
+  try { return JSON.parse(text); } catch { return null; }
+}
+
+// Only accept an explicit, correlated decision on the current proposal.
+// A later unrelated tool event or a model message is never an approval.
+export function bankTrace(events, s) {
+  const calls = events.flatMap((e, i) => e.type === 'model.message'
+    ? (e.tool_calls ?? []).map(call => ({ ...call, pos: i })) : []);
+  const writeCalls = calls.filter(c => c.function?.name === 'submit_case_report');
+  const [write] = writeCalls;
+  const pending = { decision: null, verification: 'Native decision unconfirmed' };
+  if (!s.preview || writeCalls.length !== 1 || !s.serverName || write.tool_info?.server_name !== s.serverName ||
+      !same(parse(write.function.arguments), { proposalId: s.preview.proposalId })) return pending;
+  const pause = events.findIndex((e, i) => i > write.pos && e.type === 'tool.approval_required' &&
+    e.tool_calls?.some(t => t.id === write.id));
+  const votes = events.filter((e, i) => i > pause && e.type === 'user.tool_approval' && e.tool_call_id === write.id);
+  const decision = votes[0]?.approval?.status;
+  if (pause < 0 || votes.length !== 1 || !['allow', 'deny'].includes(decision)) return pending;
+  const reply = call => events.find((e, i) => i > call.pos && e.type === 'tool.response' && e.tool_call_id === call.id);
+  const matches = (call, expected) => same(parse(reply(call)?.content), expected);
+  const [ledger, evidence, plan, submit, read] = calls;
+  const { ledgerPaise, familyPaise, unattributedPaise, partial } = s.report;
+  const preview = { ...s.preview, ledgerPaise, familyPaise, unattributedPaise, partial,
+    fundsOrigin: 'unverified', alert: 'open' };
+  if (submit !== write || calls.some(c => c.tool_info?.server_name !== s.serverName) ||
+    ledger.function?.name !== 'inspect_case' || evidence.function?.name !== 'inspect_evidence' ||
+    plan.function?.name !== 'preview_report' || !matches(ledger, inspectCase(s)) ||
+    !matches(evidence, inspectEvidence(s)) || !matches(plan, preview) ||
+    !same(parse(plan.function.arguments), { actionId: s.preview.action.id }) ||
+    events.indexOf(reply(ledger)) >= evidence.pos || events.indexOf(reply(evidence)) >= plan.pos ||
+    events.indexOf(reply(plan)) >= write.pos) {
+    return { decision: null, verification: 'Evidence and preview sequence unconfirmed' };
+  }
+  if (calls.length !== 5 || read.function?.name !== 'read_receipt' || read.pos <= events.indexOf(votes[0]) ||
+    !matches(read, { ...s.receipt, reviewText: reviewText(s) })) {
+    return { decision, verification: 'Receipt readback unconfirmed' };
+  }
+  if (decision === 'deny' && !s.receipt.applied) return { decision, verification: 'Native denial, no filing' };
+  const applied = events.indexOf(reply(write));
+  if (decision !== 'allow' || !s.receipt.applied || !matches(write, s.receipt) ||
+      applied <= events.indexOf(votes[0]) || applied >= read.pos ||
+      s.receipt.proposalId !== s.preview.proposalId || s.receipt.reportDigest !== s.preview.reportDigest) {
+    return { decision, verification: 'Filing unconfirmed' };
+  }
+  return { decision, verification: 'Approved report and receipt match' };
+}

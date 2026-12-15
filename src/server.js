@@ -1,3 +1,4 @@
+import { bankRoutes, registerPath } from './bank/routes.js';
 import { createLoanDesk, loanTools } from './loan.js';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -8,7 +9,13 @@ import { ToolError } from './tools.js';
 import { describeCase, rehearse } from './workflow.js';
 
 const files = new Map([
-  ['/', ['public/index.html', 'text/html']],
+  ['/', ['public/bank/index.html', 'text/html']],
+  ['/bank/app.js', ['public/bank/app.js', 'text/javascript']],
+  ['/bank/style.css', ['public/bank/style.css', 'text/css']],
+  ...['ordinary', 'decoy', 'conflict'].map(name => [
+    '/examples/bank/' + name + '.json', ['examples/bank/' + name + '.json', 'application/json'],
+  ]),
+  ['/creditmatch/', ['public/index.html', 'text/html']],
   ['/loanlens/', ['loanlens/frontend/dist/index.html', 'text/html']],
   ['/loanlens/app.js', ['loanlens/frontend/dist/app.js', 'text/javascript']],
   ['/loanlens/app.css', ['loanlens/frontend/dist/app.css', 'text/css']],
@@ -23,16 +30,20 @@ const files = new Map([
   ]),
 ]);
 
-export function createApp({ register = createRegister(), token, launch = null, progress = null, launchLoan = null } = {}) {
+export function createApp({ register = createRegister(), token, launch = null, progress = null, launchLoan = null, launchBank, bankPath } = {}) {
   const mode = { live: Boolean(token) };
   const sessions = new Map();
   const loans = createLoanDesk();
   const loanView = id => ({ ...mode, ...loans.view(id) });
   const view = id => describeCase(register, id, { ...mode, ...sessions.get(id) });
-  return createServer(async (req, res) => {
+  const bank = bankRoutes({ ...mode, bankPath, launchBank, progress });
+  const server = createServer(async (req, res) => {
     try {
       guard(req, res);
       const path = req.url.split('?')[0];
+      if (path === '/bank-mcp' || path === '/api/bank' || path.startsWith('/api/bank/')) {
+        return await bank.route(req, res, path);
+      }
       if (path === '/loan-mcp') {
         authenticateConnector(req, token);
         return handleMcp(req, res, loans, req.method === 'POST' ? await readJson(req) : null, loanTools);
@@ -130,11 +141,13 @@ export function createApp({ register = createRegister(), token, launch = null, p
       json(res, status, { error: status === 500 ? 'Unable to process this case.' : e.message });
     }
   });
+  server.once('close', bank.close);
+  return server;
 }
 
 if (import.meta.main) {
   const port = Number(process.env.PORT || 4280);
-  createApp().listen(port, '127.0.0.1', () => {
-    console.log('CreditMatch rehearsal at http://127.0.0.1:' + port);
+  createApp({ bankPath: registerPath(false) }).listen(port, '127.0.0.1', () => {
+    console.log('Nori rehearsal at http://127.0.0.1:' + port);
   });
 }

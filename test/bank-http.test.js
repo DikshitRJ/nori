@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { test } from 'node:test';
+import { createApp } from '../src/server.js';
+
+async function fixture(t, options = {}) {
+  const server = createApp({ bankPath: ':memory:', ...options });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  async function request(path, body, status = 200, secret) {
+    const headers = { 'content-type': 'application/json' };
+    if (secret) headers.authorization = 'Bearer ' + secret;
+    const response = await fetch(origin + path, {
+      method: body === undefined ? 'GET' : 'POST', headers,
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    });
+    const result = await response.json();
+    assert.equal(response.status, status, path + ' ' + (result.error ?? ''));
+    return result;
+  }
+  const sample = name => request('/examples/bank/' + name + '.json');
+  const load = async name => request('/api/bank', await sample(name), 201);
+  const view = handle => request('/api/bank/' + handle);
+  const decide = (handle, body, status) => request('/api/bank/' + handle + '/decision', body, status);
+  return { request, sample, load, view, decide };
+}
+
+test('bank intake counts UTF-8 bytes and rejects invalid packets before launch', async t => {
+  const launchBank = t.mock.fn(async () => ({ agentUrl: 'http://127.0.0.1/sessions/demo' }));
+  const { request, sample } = await fixture(t, { token: randomUUID(), launchBank });
+  const packet = await sample('ordinary');
+  const text = JSON.stringify({ ...packet, alertReason: 'Review ₹ transfers' });
+  const exact = text + ' '.repeat(128 * 1024 - Buffer.byteLength(text));
+  await request('/api/bank', exact + ' ', 413);
+  await request('/api/bank', { ...packet, decision: 'approve' }, 400);
+  assert.equal(launchBank.mock.callCount(), 0);
+  const loaded = await request('/api/bank', exact, 201);
+  assert.equal(loaded.digest, createHash('sha256').update(exact).digest('hex'));
+  assert.equal(launchBank.mock.callCount(), 1);
+});
+
+test('rehearsal accepts only a decision for the staged proposal and keeps denials final', async t => {
+  const { request, load, view, decide } = await fixture(t);
+  await request('/bank-mcp', {}, 404);
+  const first = await load('ordinary');
+  const second = await load('decoy');
+  assert.equal(first.live, false);
+  const accept = { proposalId: first.preview.proposalId, decision: 'approve' };
+  await decide(second.handle, accept, 422);
+  await decide(first.handle, { ...accept, decision: 'allow' }, 400);
+  await decide(first.handle, { ...accept, digest: second.digest }, 400);
+  await decide(first.handle, { ...accept, status: 'documented' }, 400);
+  assert.equal((await view(first.handle)).receipt.status, 'pending');
+  const deny = { proposalId: second.preview.proposalId, decision: 'deny' };
+  const denied = await decide(second.handle, deny);
+  assert.deepEqual(denied.receipt, { applied: false, status: 'denied' });
+  await decide(second.handle, { ...deny, decision: 'approve' }, 422);
+  const { receipt } = await decide(first.handle, accept);
+  assert.equal(receipt.applied, true);
+  assert.equal(receipt.status, 'documented');
+  assert.equal(receipt.reportDigest, first.preview.reportDigest);
+  assert.deepEqual((await view(first.handle)).receipt, receipt);
+  assert.deepEqual((await view(second.handle)).receipt, denied.receipt);
+});
+
+// Only the runtime is mocked. HTTP, MCP, preview generation and SQLite are real.
+async function runtime(t) {
+  const sessions = new Map();
+  const token = randomUUID();
+  const app = await fixture(t, {
+    token,
+    async launchBank(instruction, secret, serverName) {
+      const agentUrl = 'http://127.0.0.1/sessions/' + serverName;
+      sessions.set(agentUrl, { instruction, secret, serverName, decision: null });
+      return { agentUrl, uncertain: false };
+    },
+    async progress(url, snapshot) {
+      const session = sessions.get(url);
+      assert.equal(snapshot.serverName, session.serverName);
+      return { decision: session.decision };
+    },
+  });
+  async function open(name) {
+    const loaded = await app.load(name);
+    const session = sessions.get(loaded.agentUrl);
+    assert.equal(loaded.live, true);
+    assert.equal(loaded.preview, null);
+    assert.equal(loaded.instruction, session.instruction);
+    assert.ok(session.secret && !JSON.stringify(loaded).includes(session.secret));
+    async function call(tool, args = {}, expected = 200) {
+      const rpc = { id: 1, jsonrpc: '2.0', method: 'tools/call', params: { name: tool, arguments: args } };
+      const response = await app.request('/bank-mcp', rpc, expected === 'toolError' ? 200 : expected, session.secret);
+      if (expected === 'toolError') return assert.equal(response.result.isError, true, tool);
+      if (expected !== 200) return assert.ok(response.error);
+      assert.equal(response.result.isError, false, tool);
+      return response.result.structuredContent;
+    }
+    return { loaded, session, call };
+  }
+  return { ...app, token, open };
+}
+
+test('each live connector sees only its own case and must inspect its own evidence', async t => {
+  const { request, token, open, view } = await runtime(t);
+  const a = await open('ordinary');
+  const b = await open('decoy');
+  assert.equal(a.loaded.packet.caseId, b.loaded.packet.caseId);
+  assert.notEqual(a.session.secret, b.session.secret);
+  assert.notEqual(a.session.serverName, b.session.serverName);
+  const list = { id: 1, jsonrpc: '2.0', method: 'tools/list' };
+  await request('/bank-mcp', list, 401);
+  await request('/bank-mcp', list, 401, token);
+  await a.call('inspect_case', { handle: b.loaded.handle }, 'toolError');
+  assert.equal((await a.call('inspect_case')).familyPaise, 16000000);
+  await a.call('preview_report', { actionId: 'review' }, 'toolError');
+  await a.call('inspect_evidence');
+  const first = await a.call('preview_report', { actionId: 'review' });
+  await b.call('inspect_evidence', {}, 'toolError');
+  assert.equal((await b.call('inspect_case')).familyPaise, 12000000);
+  await b.call('inspect_evidence');
+  const second = await b.call('preview_report', { actionId: 'missing_owner' });
+  assert.equal(second.digest, b.loaded.digest);
+  assert.notEqual(first.proposalId, second.proposalId);
+  b.session.decision = 'allow';
+  await b.call('submit_case_report', { proposalId: first.proposalId }, 403);
+  await a.call('submit_case_report', { proposalId: first.proposalId }, 403);
+  for (const { loaded } of [a, b]) assert.equal((await view(loaded.handle)).receipt.status, 'pending');
+});
+
+test('unconfirmed and denied native decisions block filing even after a later allow', async t => {
+  const { open, decide, view } = await runtime(t);
+  const { call, session, loaded } = await open('ordinary');
+  await call('inspect_case');
+  await call('inspect_evidence');
+  const { proposalId } = await call('preview_report', { actionId: 'review' });
+  await decide(loaded.handle, { proposalId, decision: 'approve' }, 403);
+  await call('submit_case_report', { proposalId, decision: 'allow' }, 403);
+  await call('submit_case_report', { proposalId }, 403);
+  assert.equal((await call('read_receipt')).status, 'pending');
+  session.decision = 'deny';
+  await call('submit_case_report', { proposalId }, 403);
+  assert.equal((await call('read_receipt')).status, 'denied');
+  session.decision = 'allow';
+  await call('submit_case_report', { proposalId }, 'toolError');
+  assert.deepEqual((await view(loaded.handle)).receipt, { applied: false, status: 'denied' });
+});
+
+test('approval files only the exact preview, with identical MCP and HTTP receipts on replay', async t => {
+  const { open, view } = await runtime(t);
+  const { call, session, loaded } = await open('decoy');
+  await call('inspect_case');
+  const evidence = await call('inspect_evidence');
+  const preview = await call('preview_report', { actionId: evidence.actions[0].id });
+  const { proposalId } = preview;
+  session.decision = 'allow';
+  for (const extra of [{ digest: '0'.repeat(64) }, { decision: 'deny' }, { approved: true }]) {
+    await call('submit_case_report', { proposalId, ...extra }, 'toolError');
+  }
+  assert.equal((await call('read_receipt')).status, 'pending');
+  const receipt = await call('submit_case_report', { proposalId });
+  assert.equal(receipt.applied, true);
+  assert.equal(receipt.status, 'unresolved');
+  assert.equal(receipt.proposalId, proposalId);
+  assert.equal(receipt.digest, loaded.digest);
+  assert.equal(receipt.reportDigest, preview.reportDigest);
+  assert.ok(receipt.receiptId && receipt.reportId);
+  assert.deepEqual(await call('submit_case_report', { proposalId }), receipt);
+  const { reviewText, ...readBack } = await call('read_receipt');
+  assert.ok(reviewText.includes(receipt.receiptId));
+  assert.deepEqual(readBack, receipt);
+  assert.deepEqual((await view(loaded.handle)).receipt, receipt);
+});

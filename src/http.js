@@ -9,7 +9,7 @@ export function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-export async function readText(req) {
+export async function readText(req, limit = 65536) {
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
     throw new HttpError(415, 'Send an application/json body.');
   }
@@ -17,7 +17,7 @@ export async function readText(req) {
   let size = 0;
   for await (const part of req) {
     size += part.length;
-    if (size > 65536) throw new HttpError(413, 'File exceeds 64 KiB.');
+    if (size > limit) throw new HttpError(413, 'File exceeds ' + limit / 1024 + ' KiB.');
     chunks.push(part);
   }
   try {
@@ -45,7 +45,7 @@ export function guard(req, res) {
   const port = req.socket.localPort;
   if (![ '127.0.0.1:' + port, 'localhost:' + port ].includes(host)
     || (req.headers.origin && req.headers.origin !== 'http://' + host)) {
-    throw new HttpError(403, 'Use the local CreditMatch origin.');
+    throw new HttpError(403, 'Use the local Nori origin.');
   }
 }
 

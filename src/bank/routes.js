@@ -1,0 +1,90 @@
+import { randomBytes } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { HttpError, json, readJson, readText } from '../http.js';
+import { handleMcp } from '../mcp.js';
+import { bankConnector, bankTools, instruction } from './tools.ts';
+import { createBankStore, sha } from './store.ts';
+
+export function registerPath(live) {
+  mkdirSync('.live', { recursive: true, mode: 0o700 });
+  return live ? '.live/bank.sqlite' : '.live/rehearsal.sqlite';
+}
+
+export function bankRoutes({ live, bankPath, launchBank, progress }) {
+  const store = createBankStore(bankPath);
+  const connectors = new Map();
+  const sessions = new Map();
+  function view(handle) {
+    return { ...store.view(handle), live, instruction, agentUrl: null, ...sessions.get(handle) };
+  }
+  async function refresh(handle) {
+    const current = view(handle);
+    if (!current.agentUrl || !progress) return current;
+    const info = await progress(current.agentUrl, current).catch(() => ({ status: 'unavailable' }));
+    if (info.decision === 'deny' && current.preview && current.receipt.status === 'pending') {
+      store.deny(handle, current.preview.proposalId);
+    }
+    return { ...view(handle), progress: info };
+  }
+  async function route(req, res, path) {
+    if (path === '/bank-mcp') {
+      if (!live) throw new HttpError(404, 'Connectors require live mode.');
+      const scope = connectors.get(sha(req.headers.authorization ?? ''));
+      if (!scope) throw new HttpError(401, 'Bank connector authentication required.');
+      const body = req.method === 'POST' ? await readJson(req) : null;
+      // Also verify the native session event against this exact proposal. The
+      // caller cannot authorize a filing by supplying a flag in MCP arguments.
+      if (body?.method === 'tools/call' && body.params?.name === 'submit_case_report') {
+        const current = await refresh(scope.handle);
+        if (current.progress?.decision !== 'allow' || !current.preview ||
+            body.params.arguments?.proposalId !== current.preview.proposalId) {
+          throw new HttpError(403, 'Native approval for this proposal is unconfirmed.');
+        }
+      }
+      if (body?.method === 'tools/call' && body.params?.name === 'read_receipt') await refresh(scope.handle);
+      return handleMcp(req, res, scope.connector, body, bankTools);
+    }
+    if (path === '/api/bank' && req.method === 'POST') {
+      const source = await readText(req, 131072);
+      let handle;
+      try {
+        handle = store.load(source);
+      } catch (error) {
+        if (error instanceof TypeError) throw new HttpError(400, error.message);
+        throw error;
+      }
+      if (live) {
+        const secret = randomBytes(32).toString('hex');
+        const key = sha('Bearer ' + secret);
+        const serverName = 'bank-' + randomBytes(6).toString('hex');
+        connectors.set(key, { handle, connector: bankConnector(store, handle) });
+        try {
+          const { agentUrl, uncertain } = await launchBank(instruction, secret, serverName);
+          sessions.set(handle, { agentUrl, uncertain, serverName });
+        } catch {
+          connectors.delete(key);
+          throw new HttpError(503, 'Unable to launch bank review. Check the local TrueForge runtime.');
+        }
+      } else {
+        store.preview(handle, store.view(handle).report.actions[0].id);
+      }
+      return json(res, 201, view(handle));
+    }
+    const match = path.match(/^\/api\/bank\/([a-f0-9-]{36})(\/decision)?$/);
+    if (match) {
+      const [, handle, action] = match;
+      if (req.method === 'GET' && !action) return json(res, 200, await refresh(handle));
+      if (req.method === 'POST' && action) {
+        if (live) throw new HttpError(403, 'Decide in TrueForge.');
+        const body = await readJson(req);
+        if (typeof body?.proposalId !== 'string' || !['approve', 'deny'].includes(body.decision) ||
+            Object.keys(body).length !== 2) throw new HttpError(400, 'Select a decision for this preview.');
+        if (body.decision === 'approve') store.submit(handle, body.proposalId);
+        else store.deny(handle, body.proposalId);
+        return json(res, 200, view(handle));
+      }
+    }
+    throw new HttpError(404, 'Unknown bank route.');
+  }
+  return { route, close: store.close };
+}

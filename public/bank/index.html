@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Nori · Inbound transfer review</title>
+  <link rel="stylesheet" href="/bank/style.css">
+  <script type="module" src="/bank/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#cases">Skip to review</a>
+  <header class="top">
+    <div class="shell bar">
+      <div class="brand">
+        <svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true" fill="none">
+          <rect x="1" y="1" width="38" height="38" rx="11" fill="#bdedc9"/>
+          <path d="M10 29V11l20 18V11" stroke="#0e3835" stroke-width="4" stroke-linejoin="round"/>
+          <path d="M19 10h5m-8 20h5" stroke="#0e3835" stroke-width="3.5"/>
+        </svg>Nori
+      </div>
+      <div id="mode" role="status">Checking local service…</div>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="intro">
+      <div>
+        <p class="kicker">Financial exceptions &nbsp; / &nbsp; Bank alerts</p>
+        <h1>Inbound transfer review</h1>
+        <p>Trace sender accounts to documented relationships. Compare what the supplied records support.</p>
+      </div>
+      <div class="key"><span>Family link</span><span>Other or unverified</span></div>
+    </div>
+    <div id="comparison"></div>
+    <div id="cases" tabindex="-1">
+      <section id="case-a" class="case" aria-label="Case A"></section>
+      <section id="case-b" class="case" aria-label="Case B"></section>
+    </div>
+    <footer>
+      <p>Synthetic records only. Source of funds remains unverified. Filing a mock report leaves the alert open.</p>
+      <nav aria-label="Other workflows"><a href="/creditmatch/">CreditMatch ↗</a><a href="/loanlens/">LoanLens ↗</a></nav>
+    </footer>
+  </main>
+  <dialog id="inspector" aria-labelledby="dialog-title">
+    <div class="dialog-title">
+      <h2 id="dialog-title"></h2>
+      <button type="button" id="close" aria-label="Close inspector">Close ×</button>
+    </div>
+    <div id="content"></div>
+  </dialog>
+</body>
+</html>

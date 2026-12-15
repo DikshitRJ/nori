@@ -1,0 +1,515 @@
+// Every interpolation except our own templates is escaped as plain text.
+class Markup {
+  constructor(value) { this.value = value }
+}
+function escape(value) {
+  if (value instanceof Markup) return value.value
+  if (Array.isArray(value)) return value.map(escape).join('')
+  return String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;')
+    .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
+}
+function html(parts, ...args) {
+  return new Markup(parts.reduce((out, part, i) => out + part + escape(args[i]), ''))
+}
+
+const $ = selector => document.querySelector(selector)
+const inspector = $('#inspector')
+const choices = { ordinary:'Ordinary', decoy:'Same name', conflict:'Conflicting rows' }
+const verdicts = {
+  family:'Family link', other:'Other relationship', missing_owner:'Owner missing',
+  owner_conflict:'Ownership conflict', missing_relationship:'Relationship missing',
+  relationship_conflict:'Relationship conflict'
+}
+const exclusionLabels = {
+  wrong_recipient:'Different recipient', outside_period:'Outside period',
+  conflicting_duplicate:'Conflicting duplicates · withheld'
+}
+const cases = ['a','b'].map((key,i) => ({
+  key, slot:key.toUpperCase(), el:$('#case-'+key), sample:i ? 'decoy':'ordinary',
+  name:'', draft:'', data:null, busy:false, denied:false, error:'', unknown:false
+}))
+
+const format = new Intl.NumberFormat('en-IN', {style:'currency',currency:'INR'})
+const money = value => format.format(value / 100)
+const delta = amount => (amount > 0 ? '+' : '') + money(amount)
+const unique = ids => [...new Set(ids)]
+const linked = t => t.verdict === 'family'
+const rowsFor = t => [...t.creditIds, ...t.ownerIds, ...t.relationshipIds, ...t.assertionIds]
+const parse = raw => { try { return JSON.parse(raw) } catch { return null } }
+const limit = 128 * 1024
+
+async function request(url, body, text = false) {
+  const response = await fetch(url, body === undefined ? {} : {
+    method:'POST', headers:{'Content-Type':'application/json'}, body
+  })
+  if (!response.ok) {
+    const detail = await response.json().catch(() => null)
+    throw new Error(detail?.error || 'The local service could not complete this request.')
+  }
+  return text ? response.text() : response.json()
+}
+
+function modeLabel(live) {
+  $('#mode').textContent = live ? 'TrueForge · Local evidence view' : 'Local rehearsal · No AI'
+}
+
+function setDraft(c, text, name) {
+  c.draft = text
+  c.name = name
+  c.data = null
+  c.flagOnly = false
+  c.denied = c.unknown = false
+  c.error = ''
+}
+
+async function perform(c, message, work) {
+  if (c.busy) return
+  c.busy = message
+  c.error = ''
+  render(c)
+  try { await work() }
+  catch (error) { c.error = error.message }
+  finally { c.busy = false; render(c) }
+}
+
+function sample(c, key) {
+  return perform(c,'Loading sample…',async () => {
+    const text = await request('/examples/bank/'+key+'.json',undefined,true)
+    setDraft(c,text,key+'.json')
+  })
+}
+
+function readFile(c, file) {
+  return perform(c,'Reading file…', async () => {
+    if (!file || !/\.json$/i.test(file.name)) throw new Error('Choose one synthetic JSON file.')
+    if (file.size > limit) throw new Error('The file exceeds 128 KiB.')
+    const raw = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await file.arrayBuffer())
+    setDraft(c,raw,file.name)
+  })
+}
+
+function run(c) {
+  perform(c,'Reviewing packet…',async () => {
+    if (!c.draft.trim() || new TextEncoder().encode(c.draft).length > limit)
+      throw new Error('Provide a UTF-8 JSON packet of up to 128 KiB.')
+    c.data = await request('/api/bank',c.draft)
+    c.previous = null
+    modeLabel(c.data.live)
+  })
+}
+
+function update(c, decision) {
+  const {handle,live,preview,receipt} = c.data
+  if (decision && (live || !preview || receipt.applied || c.denied || c.unknown)) return
+  perform(c, decision ? 'Checking decision…' : 'Reading receipt…', async () => {
+    if (decision === 'approve') c.unknown = true
+    const url = '/api/bank/'+encodeURIComponent(handle)
+    const next = decision ? await request(url+'/decision',JSON.stringify({
+      proposalId:preview.proposalId, decision
+    })) : await request(url)
+    if (next.handle !== handle || next.digest !== c.data.digest) throw new Error('Snapshot mismatch. Inspect the original session.')
+    c.data = next
+    if (decision === 'deny') c.denied = true
+    c.unknown = false
+  })
+}
+
+function action(act, text, css='') {
+  return html`<button type="button" class="${css}" data-act="${act}">${text}</button>`
+}
+
+function ribbon(c) {
+  const {data,slot,name} = c
+  return html`<div class="bar ribbon">
+    <div class="identity">
+      <b class="letter">${slot}</b>
+      <div>
+        <small class="kicker">Case ${slot}</small>
+        <h2>${data?.packet.caseId || name || 'Choose input'}</h2>
+      </div>
+    </div>
+    <div class="tools">
+      ${data ? action('register',data.receipt.applied?'Receipt ↓':data.live?'Session ↓':'Filing ↓','quiet jump'):''}
+      ${data ? action('input','Packet','quiet') : action('edit','Edit JSON','quiet')}
+      ${data ? action('new','Change file','quiet') : action('reset','Reset','quiet')}
+    </div>
+  </div>`
+}
+
+function intake(c) {
+  const draft = parse(c.draft)
+  const ready = draft && ['caseId','alertReason','from','to'].every(key=>typeof draft[key] === 'string')
+    && Array.isArray(draft.credits)
+    && Array.isArray(draft.evidence) && Array.isArray(draft.flaggedIds)
+  return html`
+    <div class="intake">
+      <div class="samples" role="group" aria-label="Examples for case ${c.slot}">
+        ${Object.entries(choices).map(([key,label])=>html`
+          <button data-example="${key}" aria-pressed="${c.name === key+'.json'}">${label}</button>`)}
+      </div>
+      <div class="snapshot">
+        ${ready ? html`
+          <div class="bar">
+            <b>${draft.caseId}</b><span>${draft.from} to ${draft.to}</span>
+          </div>
+          <p>${draft.alertReason}</p>
+          <div class="counts">
+            <span><b>${draft.credits.length}</b> Credit rows</span>
+            <span><b>${draft.evidence.length}</b> Evidence rows</span>
+            <span><b>${draft.flaggedIds.length}</b> Flagged IDs</span>
+          </div>` : html`<p>Upload a synthetic packet, choose an example or edit the JSON. The local server validates the file when you run the case.</p>`}
+      </div>
+      <button class="drop" data-act="upload">
+        <svg width="26" height="26" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" aria-hidden="true">
+          <path d="M12 16V3M6 9l6-6 6 6M4 15v5h16v-5"/>
+        </svg>
+        <span>Drop a JSON file or browse<small>Synthetic input only · 128 KiB max</small></span>
+      </button>
+      <input type="file" accept=".json,application/json" hidden>
+      ${c.previous ? action('previous','Return to previous report','text') : ''}
+      ${action('run','Run case '+c.slot+'  →','primary run')}
+    </div>`
+}
+
+function refs(ids) {
+  return html`<div class="refs">${unique(ids).map(id=>
+    html`<button class="ref" data-source="${id}" title="Inspect input fields">${id}</button>`)}</div>`
+}
+function namesFor(data,transfer) {
+  return unique(data.packet.credits.filter(row=>transfer.creditIds.includes(row.rowId)).map(row=>row.displayName).filter(Boolean))
+}
+function totals(report) {
+  const {ledgerPaise,familyPaise,unattributedPaise,partial} = report
+  const ratio = ledgerPaise ? 100 * familyPaise / ledgerPaise : 0
+  return html`<div class="totals">
+    <div class="bar">
+      <span>Counted credits ${partial?'· Partial':''}</span>
+      ${action('math','View calculation','text')}
+    </div>
+    <strong>${money(ledgerPaise)}</strong>
+    <svg width="100%" height="9" viewBox="0 0 100 9" preserveAspectRatio="none" aria-hidden="true">
+      <rect width="100" height="9" fill="${ledgerPaise?'#f1b668':'#dde7df'}"/>
+      <rect width="${ratio}" height="9" fill="#157458"/>
+    </svg>
+    <div class="key">
+      <span>Documented family<b>${money(familyPaise)}</b></span>
+      <span>Other or unverified<b>${money(unattributedPaise)}</b></span>
+    </div>
+  </div>`
+}
+
+function recordGrid(row, path) {
+  return html`<dl>${Object.entries(row).map(([key,val])=>html`<div>
+    <dt>${path}/${key}</dt><dd>${JSON.stringify(val)}</dd></div>`)}</dl>`
+}
+function sourceRecord(data, id) {
+  const {packet} = data
+  for (const table of ['credits','evidence']) {
+    const index = packet[table].findIndex(item=>item.rowId===id)
+    if (index < 0) continue
+    const row = packet[table][index]
+    return html`<section class="record">
+      <h3>${row.rowId} · ${row.type === 'assertion' ? 'Customer assertion · unverified' : row.type || 'Ledger credit'}</h3>
+      ${row.from ? html`<p>Effective ${row.from} to ${row.to}</p>` : ''}
+      ${recordGrid(row,'/'+table+'/'+index)}
+    </section>`
+  }
+  const segments = id.split('/').slice(1)
+  let value = packet
+  for (const key of segments) value = Object.hasOwn(value || {},key) ? value[key] : undefined
+  return html`<section class="record"><h3>${id}</h3><pre>${JSON.stringify(value,null,2)}</pre></section>`
+}
+
+function trace(data,t) {
+  const {packet} = data
+  const ids = rowsFor(t)
+  const flagSlot = packet.flaggedIds.indexOf(t.transactionId)
+  return html`
+    <div class="trace">
+      <h3>${packet.caseId} · ${t.transactionId} · ${money(t.paise)}</h3>
+      <p>${t.date} · ${t.senderId} → ${t.personId || 'Owner unresolved'} → ${t.role || 'Relationship unresolved'} · Recipient ${packet.recipientPersonId}</p>
+      <p>${verdicts[t.verdict]}. Display names and customer assertions cannot verify a link.</p>
+      ${t.creditIds.length>1 ? html`<p>These credit rows share the same transaction ID and matching financial fields. The amount counts once.</p>` : ''}
+    </div>
+    ${ids.map(id=>sourceRecord(data,id))}
+    ${flagSlot >= 0 ? sourceRecord(data,'/flaggedIds/'+flagSlot) : ''}
+    ${sourceRecord(data,'/recipientPersonId')}`
+}
+
+function ledger(c) {
+  const {report} = c.data
+  return html`<section class="block timeline">
+    <div class="bar"><h3>Counted transfers</h3>
+      <label><input type="checkbox" data-flag ${c.flagOnly?'checked':''}> Flagged only</label></div>
+    ${report.transfers.filter(t=>!c.flagOnly || t.flagged).length ? '' : html`<p>No counted transfers in this view.</p>`}
+    ${report.transfers.map((t,i)=>c.flagOnly && !t.flagged ? '' : html`
+      <button class="transfer" data-trace="${i}">
+        <span class="date"><b>${t.flagged?'⚑ ':''}${t.transactionId}</b><small>${t.date}</small></span>
+        <span><b>${t.senderId}</b><small>${namesFor(c.data,t).join(', ') || 'No display name'}</small></span>
+        <span class="amount"><b>${money(t.paise)}</b>
+          <small class="${linked(t)?'ok':'warn'}">${t.role && linked(t) ? t.role : verdicts[t.verdict]}</small>
+        </span><span aria-hidden="true">›</span>
+        <small class="lineage">${t.creditIds.join(', ')} → ${t.ownerIds.join(', ') || 'No owner'} → ${t.relationshipIds.join(', ') || 'No link'}${t.assertionIds.length?' · Assertion '+t.assertionIds.join(', '):''}</small>
+      </button>`)}
+  </section>`
+}
+
+function extras({packet,report}) {
+  const {exclusions,missingFlags,unusedEvidenceIds} = report
+  return html`<section class="block extras">
+    <h3>Outside the total</h3>
+    ${!missingFlags.length && !exclusions.length ? html`<p>No exclusions or missing flagged IDs.</p>` : ''}
+    ${missingFlags.map(id=>html`<div><b>${id}</b> · Flagged ID absent from the supplied credits
+      ${refs(['/flaggedIds/'+packet.flaggedIds.indexOf(id)])}</div>`)}
+    ${exclusions.map(issue=>html`<div><b>${issue.transactionId}</b>
+      ${packet.flaggedIds.includes(issue.transactionId)?' · Flagged':''} · ${exclusionLabels[issue.reason]}
+      ${refs(issue.creditIds)}</div>`)}
+    ${unusedEvidenceIds.length?html`<h3>Unused evidence</h3>${refs(unusedEvidenceIds)}`:''}
+  </section>`
+}
+
+function controls(c) {
+  const {live,agentUrl,preview,receipt,progress:p,uncertain,handle,digest,instruction} = c.data
+  const denied = receipt.status === 'denied' || c.denied || p?.decision === 'deny'
+  return html`<section class="block review" tabindex="-1">
+    <div class="bar"><h3>Mock register</h3>${action('refresh','Refresh','quiet')}</div>
+    ${live && agentUrl && /^https?:\/\//i.test(agentUrl) ? html`
+      <a href="${agentUrl}" target="_blank" rel="noopener noreferrer">Open TrueForge session ↗</a>` : ''}
+    ${uncertain?html`<p role="alert">Session launch unconfirmed. Check TrueForge before continuing. Do not resubmit.</p>`:''}
+    ${receipt.applied ? html`
+      <div class="receipt" role="status">
+        <b>Receipt confirmed · ${receipt.status}</b>
+        <dl>${['reportId','receiptId','proposalId','digest'].map(key=>html`<div>
+          <dt>${key}</dt><dd>${receipt[key] || 'Unavailable'}</dd></div>`)}</dl>
+      </div>` : denied ? html`<p role="status"><b>Denied.</b> No report filed.</p>` :
+      c.unknown || p?.decision === 'allow' ? html`<p role="alert">Filing unconfirmed. Refresh to read the receipt before taking further action.</p>` :
+      html`
+        ${preview ? html`<p>Proposed status · <b>${preview.status}</b></p>
+          <small>Proposal ID · <code>${preview.proposalId}</code></small>
+          <small>Expires ${new Date(preview.expiresAt).toLocaleString()}</small>` : ''}
+        ${live ? html`<p>${preview ? 'Compare the proposal ID and input digest with the TrueForge preview. Choose Approve once or deny there, then refresh here to check the receipt.' : 'Refresh this panel after the agent previews its report. Compare the proposal ID and input digest before choosing Approve once or denying in TrueForge. Refresh again to check the receipt.'}</p>
+          <small>Input digest · SHA-256 <code>${digest}</code></small>` :
+          preview ? html`<div class="tools">
+            ${action('approve','Approve mock filing','primary')}${action('deny','Deny')}
+          </div>` : html`<p>No proposal available.</p>`}`}
+    ${p ? html`<p>TrueForge · ${p.status}
+      ${p.seconds == null ? '' : ' · '+p.seconds+'s including review'}
+      ${p.inputTokens==null || p.outputTokens==null?'':' · '+p.inputTokens+' input / '+p.outputTokens+' output tokens'}</p>
+      ${p.verification?html`<p>${p.verification}</p>`:''}
+      ${p.hasSummary===false?html`<p class="warn">Final summary unavailable. Check the tool trace.</p>`:''}
+      ${p.textMatches===false?html`<p class="warn">Model summary differs from the report. Use the source rows above.</p>`:''}` : ''}
+    <details><summary>Snapshot and fixed instruction</summary>
+      <small>Local snapshot · ${handle}</small>
+      <small>SHA-256 · ${digest}</small>
+      <pre>${instruction}</pre>
+    </details>
+  </section>`
+}
+
+function outcome(c) {
+  const {packet,report,preview} = c.data
+  const top = preview?.action || report.actions[0]
+  const rest = report.actions.filter(item=>item.id!==top?.id)
+  return html`
+    <div class="alert">
+      <div class="bar">
+        <button class="text" data-act="header">Original alert ↗</button>
+        <small>${c.data.receipt.applied?'Filed · alert open':'Alert open'}</small>
+      </div>
+      <p>${packet.alertReason}</p>
+      <p>${packet.from} to ${packet.to} · ${packet.recipientId} / ${packet.recipientPersonId}</p>
+      <small>Flagged · ${packet.flaggedIds.join(', ')}</small>
+    </div>
+    ${totals(report)}
+    ${top ? html`<div class="next">
+      <div class="kicker">${preview?'Proposed follow-up':'Suggested follow-up'}</div>
+      <p>${top.text}</p>${refs(top.sources)}
+      ${rest.length?html`<details><summary>More actions</summary>${rest.map(item=>html`<p>${item.text}</p>${refs(item.sources)}`)}</details>`:''}
+    </div>`:''}
+    ${report.partial || report.missingFlags.length ? extras(c.data):''}
+    ${ledger(c)}
+    ${report.partial || report.missingFlags.length ? '':extras(c.data)}
+    ${controls(c)}`
+}
+
+function lines({packet,report}) {
+  const groups = new Map()
+  for(const row of packet.credits) {
+    if (!groups.has(row.transactionId)) groups.set(row.transactionId,[])
+    groups.get(row.transactionId).push(row)
+  }
+  for (const id of packet.flaggedIds) if (!groups.has(id)) groups.set(id,[])
+  return new Map([...groups].map(([id,rows])=>{
+    const t = report.transfers.find(t=>t.transactionId===id)
+    const senders = unique(rows.map(r=>r.senderId)).sort()
+    const names = unique(rows.map(r=>r.displayName).filter(Boolean)).sort()
+    const state = t ? verdicts[t.verdict] : rows.length ? 'Excluded' : 'Absent'
+    const keys = rows.map(row=>[row.senderId,row.recipientId,row.date,row.paise,row.displayName]).sort()
+    const sig = JSON.stringify([keys,state,t?.role,t?.personId,packet.flaggedIds.includes(id),
+      report.exclusions.filter(e=>e.transactionId===id).map(e=>e.reason).sort()])
+    return [id,{rows,t,senders,names,state,sig}]
+  }))
+}
+
+function compare() {
+  const box = $('#comparison')
+  if (!cases.every(c=>c.data)) { box.replaceChildren(); return }
+  const [a,b] = cases.map(c=>c.data.report)
+  const [A,B] = cases.map(c=>lines(c.data))
+  const different = unique([...A.keys(),...B.keys()]).filter(id=>A.get(id)?.sig!==B.get(id)?.sig)
+  const list = different.map(id=>{
+    const left = A.get(id), right = B.get(id)
+    const sameName = left && right && left.names.length===1 && right.names.length===1 &&
+      left.names[0]===right.names[0] && left.rows.every(r=>r.displayName) && right.rows.every(r=>r.displayName)
+    const nameDiff = sameName && left.senders.join()!==right.senders.join()
+    return html`<button class="difference" data-pair="${id}">
+      <b>${id} ${nameDiff?'· Same name, different sender ID':'· Inspect difference ↗'}${nameDiff ? html`<small>${left.names[0]}</small>` : ''}</b>
+      ${[left,right].map((line,i)=>html`<span>${i?'B':'A'} · ${line?.rows.map(r=>r.rowId).join(', ')||'—'} · ${line?.senders.join(', ')||'—'} · ${line?.state||'No row'}</span>`)}
+    </button>`
+  })
+  box.innerHTML = html`
+    <section class="comparison">
+      <div class="bar">
+        <h2>Difference · B − A</h2>
+        <div class="deltas">
+          <span>Ledger ${delta(b.ledgerPaise-a.ledgerPaise)}</span>
+          <span>Family ${delta(b.familyPaise-a.familyPaise)}</span>
+          <span>Other or unverified ${delta(b.unattributedPaise-a.unattributedPaise)}</span>
+        </div>
+      </div>
+      <table class="compact-totals">
+        <caption>Counted totals and relationship attribution</caption>
+        <thead><tr><th>INR</th><th>Case A</th><th>Case B</th></tr></thead>
+        <tbody>${[['Counted','ledgerPaise'],['Family','familyPaise'],['Other or unverified','unattributedPaise']].map(([label,key])=>html`
+          <tr><th>${label}</th><td>${money(a[key])}</td><td>${money(b[key])}</td></tr>`)}</tbody>
+      </table>
+      <p>Compared by transaction ID only. Shared IDs do not establish that two cases describe the same payment.${a.partial||b.partial?' At least one counted total is partial.':''}</p>
+      ${list.length?list.slice(0,2):html`<p>Counted fields and relationship results show no differences.</p>`}
+      ${list.length>2?html`<details><summary>Other differences</summary>${list.slice(2)}</details>`:''}
+    </section>`.value
+}
+
+function render(c) {
+  const focus = c.el.contains(document.activeElement)
+  c.el.innerHTML = html`
+    ${ribbon(c)}
+    ${c.error?html`<p role="alert">${c.error}</p>`:''}
+    <div role="status">${c.busy||''}</div>
+    ${c.data ? outcome(c) : intake(c)}`.value
+  c.el.setAttribute('aria-busy',String(Boolean(c.busy)))
+  if (c.busy) c.el.querySelectorAll('button,input').forEach(el=>el.disabled=true)
+  if (focus && !c.busy) c.el.focus({preventScroll:true})
+  compare()
+}
+
+function open(title, content) {
+  $('#dialog-title').textContent = title
+  $('#content').innerHTML = content.value
+  inspector.showModal()
+  inspector.scrollTop = 0
+}
+$('#close').onclick = () => inspector.close()
+
+function inspectMath(c) {
+  const report = c.data.report
+  open('Case '+c.slot+' · Calculation',html`
+    ${totals(report)}
+    <p>Sum one amount per counted transaction ID. The family subtotal requires both dated links. Subtract it from the ledger for the remainder. Conflicting duplicates are withheld.</p>
+    <div class="trace">
+      <p>Credited · ${report.transfers.map(t=>t.transactionId).join(' + ')||'∅'} = ${money(report.ledgerPaise)}</p>
+      <p>Family · ${report.transfers.filter(linked).map(t=>t.transactionId).join(' + ')||'∅'} = ${money(report.familyPaise)}</p>
+      <p>Other or unverified · ${money(report.ledgerPaise)} − ${money(report.familyPaise)} = ${money(report.unattributedPaise)}</p>
+    </div>
+    ${report.transfers.map(t=>html`
+      <div class="record">
+        <h3>${t.transactionId} · ${money(t.paise)} · ${verdicts[t.verdict]}</h3>
+        <p>Credit rows · ${t.creditIds.join(', ')} · counted once</p>
+        <p>Evidence · ${[...t.ownerIds,...t.relationshipIds].join(', ')||'No matching records'}</p>
+      </div>`)}`)
+  $('#content button[data-act=math]').remove()
+}
+
+function edit(c) {
+  open('Case '+c.slot+' · Edit input',html`
+    <p>Use one synthetic packet. Save the draft, then run a new case.</p>
+    <textarea id="draft" spellcheck="false" aria-label="Input JSON">${c.draft}</textarea>
+    <button class="primary" id="save">Save draft</button>`)
+  $('#save').onclick = () => {
+    setDraft(c,$('#draft').value,'Edited input')
+    inspector.close()
+    render(c)
+  }
+}
+
+$('#comparison').addEventListener('click',e=>{
+  const target = e.target.closest('[data-pair]')
+  if (!target) return
+  const id = target.dataset.pair
+  open('Compare · '+id,html`<div class="paired">${cases.map(c=>{
+    const {data} = c, line = lines(data).get(id)
+    return html`<div><h2>Case ${c.slot}</h2>
+      ${line?.t ? trace(data,line.t):html`<p>${line?.state || 'No row'}</p>`}
+      ${line?.rows.filter(r=>!line.t?.creditIds.includes(r.rowId)).map(row=>sourceRecord(data,row.rowId))}</div>`
+  })}</div>`)
+})
+
+for (const c of cases) {
+  c.el.tabIndex = -1
+  c.el.addEventListener('change', e=>{
+    if (e.target.files?.length) readFile(c,e.target.files[0])
+    if (e.target.hasAttribute('data-flag')) {
+      c.flagOnly = e.target.checked
+      render(c)
+      c.el.querySelector('[data-flag]').focus({preventScroll:true})
+    }
+  })
+  c.el.addEventListener('dragover',e=>{e.preventDefault(); c.el.classList.add('over')})
+  c.el.addEventListener('dragleave',e=>{if(!c.el.contains(e.relatedTarget)) c.el.classList.remove('over')})
+  c.el.addEventListener('drop',e=>{
+    e.preventDefault()
+    c.el.classList.remove('over')
+    if (!c.data) readFile(c,e.dataTransfer.files.length===1?e.dataTransfer.files[0]:null)
+  })
+  c.el.addEventListener('click',e=>{
+    const button = e.target.closest('button')
+    if (!button || c.busy) return
+    const {act,example,trace:index,source} = button.dataset
+    const data = c.data
+    if (example) return sample(c,example)
+    if (source) return open('Case '+c.slot+' · Source',sourceRecord(data,source))
+    if (index !== undefined) {
+      const t = data.report.transfers[index]
+      return open('Case '+c.slot+' · Transfer evidence',trace(data,t))
+    }
+    if (act==='new') {
+      const {data,draft,name,denied,unknown,flagOnly} = c
+      c.previous = {data,draft,name,denied,unknown,flagOnly}
+      setDraft(c,draft,name)
+      render(c)
+    }
+    if (act==='previous') {
+      Object.assign(c,c.previous,{previous:null,error:''})
+      render(c)
+    }
+    if (act==='register') {
+      const review = c.el.querySelector('.review')
+      review.focus({preventScroll:true})
+      review.scrollIntoView({block:'start'})
+    }
+    if (act==='header') {
+      const {credits,evidence,...header} = data.packet
+      open('Case '+c.slot+' · Alert and coverage',recordGrid(header,''))
+    }
+    if (act==='input') open('Case '+c.slot+' · Submitted packet',html`<pre>${c.draft}</pre>`)
+    if (act==='upload') c.el.querySelector('input[type=file]').click()
+    if (act==='edit') edit(c)
+    if (act==='reset') sample(c,c.sample)
+    if (act==='run') run(c)
+    if (act==='math') inspectMath(c)
+    if (act==='approve' || act==='deny') update(c,act)
+    if (act==='refresh') update(c)
+  })
+  sample(c,c.sample)
+}
+request('/api/mode').then(({live})=>modeLabel(live))
+  .catch(()=>{ $('#mode').textContent='Mode unavailable' })
