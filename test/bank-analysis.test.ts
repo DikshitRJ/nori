@@ -118,3 +118,28 @@ test('same-label hints preserve account separation and ignore out-of-scope or ab
   assert.deepEqual(run({ credits: [first, { ...second, displayName: 'a & b' }] }).collisions, []);
   assert.deepEqual(run().collisions, []);
 });
+
+test('one request covers the exact affected booking dates, without quoting assertions as proof', () => {
+  const credits = [c1, c2, { ...c2, rowId: 'C3', transactionId: 'T3', date: span.from },
+    { ...c2, rowId: 'C4', transactionId: 'T4' }, { ...c2, rowId: 'C5' }];
+  const a = run({ credits });
+  assert.deepEqual(a.requests, [{ reason: 'missing_owner', senderId: 'B', dates: [span.from, span.to],
+    sources: ['C2', 'C3', 'C4', 'C5'], paise: 27 }]);
+  assert.deepEqual(run({ credits: [c1] }).requests, []);
+});
+
+test('evidence follow-ups separate different owner periods and prioritize conflicts', () => {
+  const a = run({
+    credits: [c1, c2, { ...c1, transactionId: 'T3', rowId: 'C3', date: span.to, paise: 45 }],
+    evidence: [
+      { ...owner, to: span.from }, { ...owner, rowId: 'O2', personId: 'Q', from: span.to },
+      { ...owner, senderId: 'B', rowId: 'B1' }, { ...owner, senderId: 'B', rowId: 'B2', personId: 'Q' },
+    ],
+  });
+  assert.deepEqual(a.requests, [
+    { reason: 'owner_conflict', senderId: 'B', dates: [span.to], sources: ['B1', 'B2', 'C2'], paise: 9 },
+    { reason: 'missing_relationship', senderId: 'S', personId: 'P', dates: [span.from], sources: ['C1', 'O'], paise: 101 },
+    { reason: 'missing_relationship', senderId: 'S', personId: 'Q', dates: [span.to], sources: ['C3', 'O2'], paise: 45 },
+  ]);
+  assert.deepEqual(a.senders.map(s => s.personIds), [['P', 'Q'], []]);
+});

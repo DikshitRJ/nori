@@ -118,6 +118,23 @@ function nameCollisions(packet: Packet, transfers: Transfer[]) {
   }).sort((a, b) => compare(a.displayName, b.displayName));
 }
 
+function evidenceRequests(report: Report) {
+  // Keep distinct documented owners of an account separate. A handover can
+  // change which relationship record needs review between booking dates.
+  const unresolved = report.transfers.filter(t => t.verdict !== 'family');
+  const groups = Map.groupBy(unresolved, t => JSON.stringify([t.verdict, t.senderId, t.personId]));
+  const priority = report.actions.map(a => a.id);
+  return [...groups.values()].map(rows => {
+    const { verdict, senderId, personId } = rows[0];
+    return {
+      reason: verdict, senderId, ...(personId ? { personId } : {}),
+      dates: unique(rows.map(t => t.date)), sources: references(rows),
+      paise: rows.reduce((sum, t) => sum + t.paise, 0),
+    };
+  }).sort((a, b) => priority.indexOf(a.reason) - priority.indexOf(b.reason)
+    || b.paise - a.paise || compare(a.senderId, b.senderId) || compare(a.personId ?? '', b.personId ?? ''));
+}
+
 // Analytics project the validated case report. They never reclassify a transfer.
 export function analyze(packet: Packet, report: Report) {
   const { transfers } = report;
@@ -128,5 +145,5 @@ export function analyze(packet: Packet, report: Report) {
       throw new Error('Alert totals do not reconcile with the ledger.');
     }
   }
-  return { flagged, unflagged, collisions: nameCollisions(packet, transfers), days: dailyActivity(transfers), senders: senderExposure(report), checks: rowControls(packet, report), flags: flagCoverage(packet, report) };
+  return { flagged, unflagged, requests: evidenceRequests(report), collisions: nameCollisions(packet, transfers), days: dailyActivity(transfers), senders: senderExposure(report), checks: rowControls(packet, report), flags: flagCoverage(packet, report) };
 }
