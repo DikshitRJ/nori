@@ -94,6 +94,21 @@ function alertExposure(rows: ReturnType<typeof movement>, totalChange: Money) {
   return { flagged, unflagged, newlyFlagged, noLongerFlagged };
 }
 
+// Swap only the dated links. The two intermediate reviews are diagnostic
+// calculations. Their sources never become citations in either actual report.
+function replay(original: Packet, revised: Packet, before: Report, after: Report) {
+  const newBookings = review({ ...revised, evidence: original.evidence });
+  const newEvidence = review({ ...original, evidence: revised.evidence });
+  if (newBookings.ledgerPaise !== after.ledgerPaise || newEvidence.ledgerPaise !== before.ledgerPaise ||
+      newBookings.partial !== after.partial || newEvidence.partial !== before.partial) {
+    throw new Error('Evidence alone changed ledger scope.');
+  }
+  const ledgerFirst = { bookings: difference(before, newBookings), evidence: difference(newBookings, after) };
+  const evidenceFirst = { evidence: difference(before, newEvidence), bookings: difference(newEvidence, after) };
+  const interactionPaise = ledgerFirst.evidence.familyPaise - evidenceFirst.evidence.familyPaise;
+  return { ledgerFirst, evidenceFirst, interactionPaise };
+}
+
 const scope = ['caseId', 'recipientId', 'recipientPersonId', 'from', 'to'] as const;
 
 /** Inputs must be validated by parsePacket. The first packet is the baseline. */
@@ -106,6 +121,7 @@ export function compareRevisions(original: Packet, revised: Packet) {
   const movements = movement(index(original, before), index(revised, after));
   return {
     before: balances(before), after: balances(after),
+    replay: replay(original, revised, before, after),
     exposureChange: alertExposure(movements, change),
     change, turnover: turnover(movements, change), movements,
   };

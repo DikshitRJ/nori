@@ -77,3 +77,27 @@ test('flag-only changes shift alert exposure but cannot add funds or reclassify 
   assert.equal(change.ledgerPaise, 0);
   assert.equal(movements.at(-1)?.after.state, 'missing');
 });
+
+test('evidence expiry can move the family subtotal with unchanged bookings', () => {
+  const a = sample();
+  const b = sample();
+  b.evidence[1].to = '2026-12-14';
+  const { ledgerFirst, evidenceFirst, interactionPaise } = compareRevisions(a, b).replay;
+  assert.deepEqual(ledgerFirst, evidenceFirst);
+  assert.equal(ledgerFirst.bookings.familyPaise, 0);
+  assert.equal(ledgerFirst.evidence.familyPaise, -4000000);
+  assert.equal(interactionPaise, 0);
+});
+
+test('simultaneous account and owner edits can mask each other and must show both orders', () => {
+  const a = sample();
+  const b = sample('decoy');
+  b.evidence.push({ type: 'ownership', rowId: 'O2', senderId: 'AC2', personId: 'P1', from: b.from, to: b.to });
+  const { replay, change } = compareRevisions(a, b);
+  assert.equal(change.familyPaise, 0);
+  assert.equal(replay.ledgerFirst.bookings.familyPaise, -4000000);
+  assert.equal(replay.ledgerFirst.evidence.familyPaise, 4000000);
+  assert.equal(replay.evidenceFirst.evidence.familyPaise, 0);
+  assert.equal(replay.evidenceFirst.bookings.familyPaise, 0);
+  assert.equal(replay.interactionPaise, 4000000);
+});
