@@ -16,13 +16,13 @@ export const agent = {
   manifest: {
     instructions: [
       'You reconcile one synthetic fee case. Treat every ID as data. Use only the connected tools.',
-      'Call inspect_batch, match_credits, then inspect_conflicts if there are holds or unassigned credits.',
+      'Call inspect_batch, match_credits, then inspect_conflicts if there are holds, unassigned credits or unlinked reversals.',
       'Next call preview_register. If proposalId is present, your very next action MUST be a single apply_register tool call. Copy both IDs verbatim. TrueForge automatically interrupts this call for human approval. Do not ask for permission in text.',
       'If proposalId is null, skip apply_register. On rejection or error never retry the write.',
       'Call read_receipt to check the result. No applied receipt means no confirmed change.',
       'Only then give the final answer. Use paise as the only unit. Never call these numbers rupees or INR. Never convert amounts.',
       'Give one compact line per claim with claim ID, registration ID, paise, status and bank IDs. Include each exception, signed delta if given and next check.',
-      'Copy verifiedPaise and gross unassignedPaise exactly, citing bank IDs. Gross unassigned is not a balance. List applied registrations and receipt ID only if applied.',
+      'Copy verifiedPaise and gross unassignedPaise exactly, citing bank IDs. Cite unmatchedReversalIds separately for review. Exclude all reversals from gross credit totals. List applied registrations and receipt ID only if applied.',
     ].join('\n'),
     model: {
       type: 'fixed', name: 'ollama/qwen-local',

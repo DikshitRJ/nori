@@ -50,9 +50,10 @@ export function createRegister({
     if (name === 'inspect_conflicts') {
       const rows = result.rows.filter(row => row.status !== 'verified');
       const claimIds = new Set(rows.map(row => row.id));
-      const bankIds = new Set([...result.unassignedIds, ...rows.flatMap(row => row.bankIds)]);
+      const bankIds = new Set([...result.unassignedIds, ...result.unmatchedReversalIds, ...rows.flatMap(row => row.bankIds)]);
       return structuredClone({
         caseId, rows, unassignedIds: result.unassignedIds,
+        unmatchedReversalIds: result.unmatchedReversalIds,
         claims: entry.batch.claims.filter(row => claimIds.has(row.id)),
         bank: entry.batch.bank.filter(row => bankIds.has(row.id)),
       });
