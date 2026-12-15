@@ -62,3 +62,29 @@ test('duplicate diagnostics cite the second occurrence and the original in the c
   bad.evidence = null;
   assert.deepEqual(errorFor(JSON.stringify(bad)).pointers, ['/credits/2/rowId', '/credits/0/rowId']);
 });
+
+function findings(packet: unknown) {
+  const result = preflight(JSON.stringify(packet));
+  assert.equal(result.valid, true);
+  return Object.fromEntries(result.warnings.map(w => [w.code, w.pointers]));
+}
+
+test('scope, missing IDs, exact repeats and true ledger conflicts remain distinct review warnings', () => {
+  const packet = ordinary();
+  assert.deepEqual(findings(packet), {});
+  const [first, second, third, fourth] = packet.credits;
+  packet.credits.push(
+    { ...first, rowId: 'R01', displayName: 'synthetic-do-not-echo' },
+    { ...second, rowId: 'R02', paise: 9 },
+  );
+  third.date = '2025-01-01';
+  fourth.recipientId = 'other';
+  packet.flaggedIds.push('absent');
+  assert.deepEqual(findings(packet), {
+    repeated_credit: ['/credits/0', '/credits/4'],
+    conflicting_duplicate: ['/credits/1', '/credits/5'],
+    outside_period: ['/credits/2'],
+    wrong_recipient: ['/credits/3'],
+    missing_flag: ['/flaggedIds/4'],
+  });
+});

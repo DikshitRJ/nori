@@ -1,4 +1,6 @@
 import { parseSource } from '../vendor/source-map.js';
+import { review } from './engine.ts';
+import type { Packet } from './types.ts';
 import { parsePacket } from './parse.ts';
 
 export type Diagnostic = { code: string; pointers: string[]; line?: number; column?: number };
@@ -79,11 +81,38 @@ function locate(source: string, error: Diagnostic) {
   return point ? { ...error, line: point.line + 1, column: point.column + 1 } : error;
 }
 
+function warnings(packet: Packet) {
+  const report = review(packet);
+  const rows = new Map<string, string>();
+  for (const key of ['credits', 'evidence'] as const) {
+    packet[key].forEach((row, i) => rows.set(row.rowId, '/' + key + '/' + i));
+  }
+  // One record per finding. Overlapping links can affect every booking, so
+  // include each cited row once even when the input reaches both size caps.
+  const findings = new Map<string, Set<string>>();
+  function add(code: string, ids: string[]) {
+    const pointers = findings.get(code) ?? new Set<string>();
+    for (const id of ids) {
+      const pointer = rows.get(id) ?? (/^\/flaggedIds\/\d+$/.test(id) ? id : undefined);
+      if (!pointer) throw new Error('Unknown source in review.');
+      pointers.add(pointer);
+    }
+    findings.set(code, pointers);
+  }
+  for (const item of report.exclusions) add(item.reason, item.creditIds);
+  for (const id of report.missingFlags) add('missing_flag', ['/flaggedIds/' + packet.flaggedIds.indexOf(id)]);
+  for (const row of report.transfers) {
+    if (row.creditIds.length > 1) add('repeated_credit', row.creditIds);
+  }
+  return [...findings].map(([code, paths]) => ({ code, pointers: [...paths] }));
+}
+
 export function preflight(source: string): Preflight {
+  let packet: Packet;
   try {
-    parsePacket(source);
+    packet = parsePacket(source);
   } catch (error) {
     return { valid: false, error: locate(source, intakeError(error)) };
   }
-  return { valid: true, warnings: [] };
+  return { valid: true, warnings: warnings(packet) };
 }
