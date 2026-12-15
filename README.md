@@ -6,6 +6,30 @@ Nori helps a bank analyst review an existing alert about incoming transfers. It 
 
 [Run the live demo](#run-the-live-demo) · [Code guide](docs/code-guide.md) · [Bank input and judging guide](docs/bank-rubric.md) · [Data and scoring](docs/bank-data.md) · [Live results](docs/finale/live-results.md) · [Worked examples](#check-the-bank-examples) · [Other workflows](#other-workflows) · [Dependencies and licenses](docs/dependencies.md)
 
+## The Nori Ontology
+
+Nori models every alert as a small, case-scoped ontology, in the style of Palantir Foundry: typed **objects**, dated **links** and governed **actions** with a human in the loop.
+
+| Layer | In Nori |
+| --- | --- |
+| **Object types** | `Account` (sender, recipient) · `Person` · `Transfer` · `Alert` |
+| **Link types** | `Account —owned_by→ Person` (dated) · `Person —related_to{role}→ Person` (dated) · `Transfer —cites→ SourceRow` |
+| **Properties** | Booking date, integer paise, flag state, verdict, evidence window |
+| **Actions** | `preview_report` → `submit_case_report`, a governed writeback that runs only after native approval and returns a verified receipt |
+| **Lineage** | Every figure resolves to a source row and a JSON pointer such as `/credits/3`. The input digest binds the preview, approval and receipt. |
+
+```mermaid
+flowchart LR
+    A[Account] -- owned_by · dated --> P[Person]
+    P -- related_to · role · dated --> R[Recipient Person]
+    T[Transfer] -- from --> A
+    T -- cites --> S[(Source rows)]
+    T --> X{{Action: file report}}
+    X -- native approval --> RC[Receipt]
+```
+
+The agent can only see the ontology through five MCP tools and can only change it through one approval-gated action. Names and customer claims never create a link. Only dated evidence objects do. See [how the evidence ontology is built](docs/bank-ontology.md).
+
 ## Check the bank examples
 
 | Sample | Counted | Documented family | Without documented family link | Expected finding |
