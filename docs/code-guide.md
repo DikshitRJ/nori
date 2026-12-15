@@ -32,12 +32,12 @@ JSON file ──► parse.ts ──► engine.ts ──► store.ts (packets) �
                                         store.ts (proposals)   store.ts (filings)
 ```
 
-1. **Load.** The desk posts the raw text to `POST /api/bank` (`src/bank/routes.js`). `store.load` parses, reviews and stores the packet with its SHA-256 digest, and returns a random case handle.
+1. **Load.** The desk sends the raw packet and an `Idempotency-Key` to `POST /api/bank` (`src/bank/routes.js`). `store.reserve` stores the reviewed packet and its SHA-256 digest under a random case handle. Retrying the same bytes with the same key recovers that handle. Requests without a key use `store.load` and create a new case.
 2. **Launch.** In live mode the route creates a case-scoped MCP server name and a random bearer secret, registers them with TrueForge, creates a dedicated agent and session, and sends the fixed instruction as the first turn (`launchBank` in `src/trueforge.js`). Each case can read only its own handle.
 3. **Inspect.** The agent calls `inspect_case`, then `inspect_evidence`. The connector enforces that order (`bankConnector` in `src/bank/tools.ts`). Customer claims, display names and alert text are never sent to the model. They appear only on the desk.
 4. **Preview.** The agent calls `preview_report` with the first `actionId` from `inspect_evidence`. The store binds that action, the report digest and the input digest to a new proposal ID that expires after ten minutes.
 5. **File.** The agent calls `submit_case_report`. TrueForge pauses for a human. On **Approve once**, the route checks the session events (`bankTrace` in `src/bank/trace.js`) before passing the call to the store, which inserts a filing row and a receipt. On **Deny**, nothing is filed and the proposal is marked denied.
-6. **Verify.** The agent calls `read_receipt` and outputs the canonical `reviewText`. The desk polls `GET /api/bank/:handle`, which compares the whole session trace with the stored state and shows a verification line such as `Approved report and receipt match` or `Native denial, no filing`.
+6. **Verify.** The agent calls `read_receipt` and outputs the canonical `reviewText`. Choose **Refresh** to request `GET /api/bank/:handle`. The service checks the session trace against the stored state. The desk shows a verification line such as `Approved report and receipt match` or `Native denial, no filing`.
 
 ## Source files
 
@@ -49,7 +49,7 @@ JSON file ──► parse.ts ──► engine.ts ──► store.ts (packets) �
 | `parse.ts` | Strict intake. Rejects duplicate JSON keys, unknown or missing fields, bad IDs, invalid calendar dates, reversed periods, non-integer or quoted amounts, and more than 100 credits or evidence rows. Field errors name the JSON pointer; syntax, duplicate-key and size errors are reported for the whole packet. Uses the adapted source mapper in `src/vendor/source-map.js`. |
 | `engine.ts` | The deterministic reviewer. Excludes wrong-recipient and out-of-period rows, groups by transaction ID, counts identical copies once, withholds conflicting copies (and marks the total partial), lists flagged IDs absent from every credit, traces sender → owner → relationship on the booking date, sums paise and ranks follow-up actions. |
 | `rust-ontology.ts` | Optional. With `NORI_BANK_ONTOLOGY=rust`, the evidence lookup is done by the WebAssembly module built from `rust/bank-ontology/src/lib.rs`. The rest of the engine is unchanged. TypeScript is the default and the rehearsed path. |
-| `store.ts` | SQLite register using Node's built-in `node:sqlite`. Three tables: `packets` (source + digest + report), `proposals` (preview, denial flag) and `filings` (the only consequential write). Every read re-checks digests, so a tampered packet, preview or filing raises an error instead of being shown. Retrying an approved submission returns the same receipt. |
+| `store.ts`, `db-schema.ts` | The SQLite register stores packets, previews and receipts in `packets`, `proposals` and `filings`. `bank_events` records the state history and `bank_reservations` maps retry key hashes to case handles. Reads verify digests. Retrying an approved submission returns the same receipt. |
 | `tools.ts` | MCP tool schemas, the tool-order guard, the model-facing payloads (`inspectCase`, `inspectEvidence`) and the canonical `reviewText`. |
 | `routes.js` | HTTP routes for the desk and the case-scoped `/bank-mcp` endpoint, including the server-side approval check. |
 | `trace.js` | Reads the TrueForge event log and accepts an approval only if the five tool calls happened in order, on this case's MCP server, with responses that match the stored state, and with exactly one human decision on the exact write call. |
@@ -75,9 +75,10 @@ A dependency-free browser page with two side-by-side case panels. Each panel loa
 
 | Command | What it checks |
 | --- | --- |
-| `npm run score` | `eval/bank-score.ts` runs 29 labelled bank cases (24 valid, 5 that must be rejected at intake) against hand-written answers in `eval/bank-cases.ts`: totals to the paisa, every transfer verdict, citation sets, follow-ups, unsupported attributions, denial leaving no filing, and the same receipt on retry. It also runs the CreditMatch (25) and LoanLens (15) scorers. |
-| `npm test` | 98 Node tests plus 15 Python tests: parser limits, engine rules, metamorphic checks (reordering, renaming), store integrity, MCP transport, HTTP routes, trace verification and the holdout. |
-| `eval/holdout/` | Eight packets with answers worked out by hand before the code was run on them. Two were run blind and their hashes committed first. All pass. |
+| `npm run score` | `eval/bank-score.ts` checks intake, exact paise, verdicts, citations, follow-ups, denials and receipt replay against `eval/bank-cases.ts`. The command also runs `eval/holdout/grade.ts --with-blind` against frozen keys, followed by the CreditMatch and LoanLens scorers. The [previously blind packets](../eval/holdout/README.md) now serve as regression cases. |
+| `npm test` | Node and Python tests cover parser limits, engine rules, reordering and renaming, store integrity, MCP transport, HTTP routes, trace verification and the holdout. |
+| `npm run fuzz` | `eval/bank-fuzz.ts` compares seeded synthetic packets against an independent implementation of the published rubric. |
+| `npm run benchmark` | [Paired synthetic packets](bank-benchmark.md) show how the available evidence changes the review. |
 
 None of these commands make model calls. They test the deterministic tools and the register. Live model behaviour is checked only in TrueForge sessions.
 
