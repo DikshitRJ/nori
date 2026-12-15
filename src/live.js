@@ -1,12 +1,13 @@
 import { registerPath } from './bank/routes.js';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { model } from './agent.js';
+import { model, modelConfig } from './agent.js';
 import { startRuntime } from './runtime.js';
 import { createApp } from './server.js';
 import { configure, configureLoan, desk, launchBank, launchLoan, launchSession, sessionProgress } from './trueforge.js';
 
 async function checkModel() {
+  if (modelConfig.mode === 'gateway') return;
   // Metadata only. TrueForge owns every inference request.
   const models = await fetch('http://127.0.0.1:11434/api/tags', {
     signal: AbortSignal.timeout(3000), redirect: 'error',
