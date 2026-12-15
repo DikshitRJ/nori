@@ -1,11 +1,23 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { HttpError, json, readJson, readText } from '../http.js';
+import { parseSource } from '../vendor/source-map.js';
+import { HttpError, json, readText } from '../http.js';
 import { handleMcp } from '../mcp.js';
 import { bankConnector, bankTools, instruction } from './tools.ts';
 import { filing } from './filing.ts';
 import { analyze } from './analysis.ts';
 import { createBankStore, sha } from './store.ts';
+
+// Decision envelopes must not silently choose one of two conflicting fields.
+// Do not echo field values in parse errors.
+async function readControl(req) {
+  const text = await readText(req);
+  try {
+    return parseSource(text).data;
+  } catch {
+    throw new HttpError(400, 'Expected unambiguous JSON with unique keys.');
+  }
+}
 
 export function registerPath(live) {
   mkdirSync('.live', { recursive: true, mode: 0o700 });
@@ -36,7 +48,7 @@ export function bankRoutes({ live, bankPath, launchBank, progress }) {
       if (!live) throw new HttpError(404, 'Connectors require live mode.');
       const scope = connectors.get(sha(req.headers.authorization ?? ''));
       if (!scope) throw new HttpError(401, 'Bank connector authentication required.');
-      const body = req.method === 'POST' ? await readJson(req) : null;
+      const body = req.method === 'POST' ? await readControl(req) : null;
       // Also verify the native session event against this exact proposal. The
       // caller cannot authorize a filing by supplying a flag in MCP arguments.
       if (body?.method === 'tools/call' && body.params?.name === 'submit_case_report') {
@@ -88,7 +100,7 @@ export function bankRoutes({ live, bankPath, launchBank, progress }) {
       if (req.method === 'GET' && !action) return json(res, 200, await refresh(handle));
       if (req.method === 'POST' && action) {
         if (live) throw new HttpError(403, 'Decide in TrueForge.');
-        const body = await readJson(req);
+        const body = await readControl(req);
         if (typeof body?.proposalId !== 'string' || !['approve', 'deny'].includes(body.decision) ||
             Object.keys(body).length !== 2) throw new HttpError(400, 'Select a decision for this preview.');
         if (body.decision === 'approve') store.submit(handle, body.proposalId);

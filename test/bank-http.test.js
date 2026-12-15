@@ -227,3 +227,16 @@ test('bank snapshots present the ordered history without turning reads into even
     assert.deepEqual((await view(handle)).history, result.history);
   }
 });
+
+test('ambiguous approval envelopes cannot silently select a decision', async t => {
+  const { load, request, view } = await fixture(t);
+  const { handle, preview } = await load('ordinary');
+  const body = '{"decision":"deny","deci\\u0073ion":"approve","proposalId":"' + preview.proposalId + '"}';
+  await request('/api/bank/' + handle + '/decision', body, 400);
+  assert.equal((await view(handle)).receipt.status, 'pending');
+  const live = await runtime(t);
+  const { session } = await live.open('ordinary');
+  await live.request('/bank-mcp',
+    '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"inspect_case","name":"read_receipt"}}',
+    400, session.secret);
+});
