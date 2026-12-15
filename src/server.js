@@ -8,6 +8,7 @@ import { describeCase, rehearse } from './workflow.js';
 
 const files = new Map([
   ['/', ['public/index.html', 'text/html']],
+  ['/icon.svg', ['public/icon.svg', 'image/svg+xml']],
   ['/app.js', ['public/app.js', 'text/javascript']],
   ['/style.css', ['public/style.css', 'text/css']],
   ...['ordinary', 'contested', 'repeated'].map(name => [
