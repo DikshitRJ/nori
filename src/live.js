@@ -1,23 +1,27 @@
 import { registerPath } from './bank/routes.js';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { model } from './agent.js';
+import { model, testedModelDigest } from './agent.js';
 import { startRuntime } from './runtime.js';
 import { createApp } from './server.js';
 import { configure, configureLoan, desk, launchBank, launchLoan, launchSession, sessionProgress } from './trueforge.js';
 
-async function checkModel() {
+export async function checkModel(read = fetch) {
   // Metadata only. TrueForge owns every inference request.
-  const models = await fetch('http://127.0.0.1:11434/api/tags', {
+  const models = await read('http://127.0.0.1:11434/api/tags', {
     signal: AbortSignal.timeout(3000), redirect: 'error',
-  }).then(r => r.json()).catch(() => null);
-  if (!models?.models?.some(m => m.name === model)) {
-    throw new Error('Start local Ollama and run ollama pull ' + model);
-  }
+  }).then(r => r.ok ? r.json() : null).catch(() => null);
+  if (!Array.isArray(models?.models)) throw new Error('Local Ollama metadata unavailable on port 11434.');
+  const installed = models.models.find(m => m?.name === model);
+  if (!installed) throw new Error('Required local Ollama model is missing: ' + model);
+  return { model, matchesTestedBuild: installed.digest === testedModelDigest };
 }
 
 async function main() {
-  await checkModel();
+  const local = await checkModel();
+  if (!local.matchesTestedBuild) {
+    console.warn('Local model differs from the tested build. Recheck session results before using this configuration.');
+  }
   const token = randomBytes(32).toString('hex');
   let ready = false;
   const server = createApp({ token, ready: () => ready, bankPath: registerPath(true), launchBank, launchLoan, launch: launchSession, progress: sessionProgress });
@@ -50,7 +54,7 @@ async function main() {
   }
 }
 
-main().catch(error => {
+if (import.meta.main) main().catch(error => {
   console.error(error.message);
   process.exitCode = 1;
 });

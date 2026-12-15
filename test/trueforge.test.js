@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { toolDefinitions } from '../src/tools.js';
-import { agent, model } from '../src/agent.js';
+import { agent, model, testedModelDigest } from '../src/agent.js';
 import { configure, desk, forge, launchSession, sessionProgress } from '../src/trueforge.js';
 
 test('setup checks the stored write policy and exact tool inventory', async () => {
@@ -91,4 +91,20 @@ test('bank metrics separate decision time and reject inconsistent clocks', async
   assert.equal(bankMetrics(events, null).reviewSeconds, null);
   events[3] = event('user.tool_approval', 2);
   assert.equal(bankMetrics(events, 'allow').reviewSeconds, null);
+});
+
+test('live inference checks the tested local model identity using metadata only', async () => {
+  const { checkModel } = await import('../src/live.js');
+  const metadata = models => async (url, options) => {
+    assert.equal(url, 'http://127.0.0.1:11434/api/tags');
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.body, undefined);
+    return Response.json({ models });
+  };
+  await assert.rejects(checkModel(async () => Response.error()), /metadata unavailable/);
+  await assert.rejects(checkModel(metadata([])), /missing/);
+  const drift = await checkModel(metadata([{ name: model, digest: '56671c2ab938' + 'a'.repeat(52) }]));
+  assert.equal(drift.matchesTestedBuild, false);
+  const installed = await checkModel(metadata([{ name: model, digest: testedModelDigest }]));
+  assert.equal(installed.matchesTestedBuild, true);
 });

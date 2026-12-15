@@ -1,5 +1,6 @@
 // Both practice and live sessions use the case instruction in workflow.js.
 export const model = 'qwen3.5:9b';
+export const testedModelDigest = '56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90';
 export const provider = {
   manifest: {
     type: 'custom', name: 'ollama', base_url: 'http://127.0.0.1:11434/v1',
