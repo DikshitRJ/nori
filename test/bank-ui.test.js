@@ -107,3 +107,14 @@ test('desk keeps register history separate per snapshot and labels imported time
   assert.match(markup,/Previous <code>h1<\/code>/)
   assert.doesNotMatch(markup,/data-act="approve"/)
 })
+
+test('run costs distinguish zero wait from unavailable telemetry', () => {
+  const show = progress => controls({data:{receipt:{applied:false,status:'pending'},progress}}).value
+  const active = show({status:'running',toolCalls:2,reviewSeconds:null})
+  assert.match(active,/Tool calls/)
+  assert.doesNotMatch(active,/Approval wait|Model calls|Processing/)
+  const done = show({status:'done',processingSeconds:12,reviewSeconds:0,modelCalls:4})
+  assert.match(done,/Processing<\/dt><dd>12s/)
+  assert.match(done,/Approval wait<\/dt><dd>0s/)
+  assert.match(show({status:'unavailable'}),/Do not resubmit/)
+})

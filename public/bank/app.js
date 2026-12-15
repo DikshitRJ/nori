@@ -330,6 +330,17 @@ function timeline(entries) {
   </details>`
 }
 
+function metrics(progress) {
+  const measured = [
+    ['Processing',progress.processingSeconds,'s'],
+    ['Approval wait',progress.reviewSeconds,'s'],
+    ['Tool calls',progress.toolCalls,''],
+    ['Model calls',progress.modelCalls,'']
+  ].filter(([,value])=>Number.isFinite(value))
+  return measured.length ? html`<dl class="timing">${measured.map(([label,value,unit])=>html`
+    <div><dt>${label}</dt><dd>${value}${unit}</dd></div>`)}</dl>` : ''
+}
+
 export function controls(c) {
   const {live,agentUrl,preview,receipt,progress:p,uncertain,handle,digest,instruction} = c.data
   const denied = receipt.status === 'denied' || c.denied || p?.decision === 'deny'
@@ -360,6 +371,8 @@ export function controls(c) {
     ${p ? html`<p>TrueForge · ${p.status}
       ${p.seconds == null ? '' : ' · '+p.seconds+'s including review'}
       ${p.inputTokens==null || p.outputTokens==null?'':' · '+p.inputTokens+' input / '+p.outputTokens+' output tokens'}</p>
+      ${metrics(p)}
+      ${p.status==='unavailable' ? html`<p class="warn">Session status unavailable. Check the register and the original TrueForge tab. Do not resubmit.</p>` : ''}
       ${p.verification?html`<p>${p.verification}</p>`:''}
       ${p.hasSummary===false?html`<p class="warn">Final summary unavailable. Check the tool trace.</p>`:''}
       ${p.textMatches===false?html`<p class="warn">Model summary differs from the report. Use the source rows above.</p>`:''}` : ''}
