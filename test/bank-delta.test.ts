@@ -197,3 +197,15 @@ test('a moved missing flag pointer is distinct from a changed follow-up target',
   assert.equal(shifted.firstChanged, true);
   assert.equal(shifted.after[0].id, 'conflicting_duplicate');
 });
+
+test('opposing order-dependent evidence effects identify both affected transactions', () => {
+  const a = sample();
+  a.credits[1].senderId = 'AC2';
+  const b = structuredClone(a);
+  b.credits[0].senderId = 'AC2';
+  b.credits[1].senderId = 'AC1';
+  b.evidence.push({ type: 'ownership', senderId: 'AC2', personId: 'P1', rowId: 'O2', from: b.from, to: b.to });
+  const { replay } = compareRevisions(a, b);
+  assert.equal(replay.interactionPaise, 0);
+  assert.deepEqual(replay.interactions.map(r => [r.transactionId, r.paise]), [['T1', 4000000], ['T2', -4000000]]);
+});

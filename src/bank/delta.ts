@@ -120,7 +120,23 @@ function replay(original: Packet, revised: Packet, before: Report, after: Report
   const ledgerFirst = { bookings: difference(before, newBookings), evidence: difference(newBookings, after) };
   const evidenceFirst = { evidence: difference(before, newEvidence), bookings: difference(newEvidence, after) };
   const interactionPaise = ledgerFirst.evidence.familyPaise - evidenceFirst.evidence.familyPaise;
-  return { ledgerFirst, evidenceFirst, interactionPaise };
+  const attributed = (report: Report) => new Map(report.transfers.map(t =>
+    [t.transactionId, t.verdict === 'family' ? t.paise : 0]));
+  const base = attributed(before);
+  const final = attributed(after);
+  const swappedCredits = attributed(newBookings);
+  const swappedEvidence = attributed(newEvidence);
+  const ids = [...new Set([...base.keys(), ...final.keys()])].sort();
+  const interactions = ids.flatMap(transactionId => {
+    const evidenceOnRevisedPaise = (final.get(transactionId) ?? 0) - (swappedCredits.get(transactionId) ?? 0);
+    const evidenceOnOriginalPaise = (swappedEvidence.get(transactionId) ?? 0) - (base.get(transactionId) ?? 0);
+    const paise = evidenceOnRevisedPaise - evidenceOnOriginalPaise;
+    return paise ? [{ transactionId, evidenceOnOriginalPaise, evidenceOnRevisedPaise, paise }] : [];
+  });
+  if (interactions.reduce((n, row) => n + row.paise, 0) !== interactionPaise) {
+    throw new Error('Order-dependent changes do not reconcile.');
+  }
+  return { ledgerFirst, evidenceFirst, interactionPaise, interactions };
 }
 
 function followUps(packet: Packet, report: Report) {
