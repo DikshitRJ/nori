@@ -157,3 +157,11 @@ test('filing export uses original packet, anchored bytes and the exact receipt',
   if (changed.receipt.applied) changed.receipt.receiptId = randomUUID();
   await assert.rejects(client.readFiling(changed, source), /receipt changed/);
 });
+
+test('partner rehearsal returns only aggregate checks and leaves both cases unfiled', async () => {
+  const { clientDemo } = await import('../eval/bank-client-demo.ts');
+  assert.deepEqual(await clientDemo(), {
+    mode: 'in-memory rehearsal', cases: 2, decisions: 0, ledgerPaisePerCase: 16000000,
+    documentedDecreasePaise: 4000000, nextAction: 'missing_owner', recoveredOriginal: true,
+  });
+});
