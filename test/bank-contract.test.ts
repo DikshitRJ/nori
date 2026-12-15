@@ -24,7 +24,7 @@ test('field diagnostics point to a failing input without reproducing a label, pr
   const marker = 'synthetic-do-not-echo';
   packet.credits[3].paise = marker;
   assert.deepEqual(errorFor(JSON.stringify(packet)), {
-    code: 'invalid_paise', pointers: ['/credits/3/paise'],
+    code: 'invalid_paise', pointers: ['/credits/3/paise'], line: 1, column: JSON.stringify(packet).indexOf('"' + marker) + 1,
   });
   for (const bad of [marker, JSON.stringify({ ...ordinary(), [marker]: marker }), '{"' + marker + '"']) {
     assert.doesNotMatch(JSON.stringify(errorFor(bad)), /synthetic-do-not-echo/);
@@ -33,4 +33,18 @@ test('field diagnostics point to a failing input without reproducing a label, pr
   assert.deepEqual(errorFor('{\n"x": 1,\n"\\u0078": 2}'), {
     code: 'duplicate_field', pointers: [''], line: 3,
   });
+});
+
+test('locations resolve a bad value under CRLF and anchor missing keys to the containing record', () => {
+  const packet = ordinary();
+  packet.evidence[0].from = '2026-02-29';
+  const text = JSON.stringify(packet, null, 2).replaceAll('\n', '\r\n');
+  const problem = errorFor(text);
+  assert.equal(problem.code, 'invalid_day');
+  assert.deepEqual(problem.pointers, ['/evidence/0/from']);
+  assert.equal(text.split('\r\n')[problem.line! - 1].slice(problem.column! - 1, problem.column! + 11), '"2026-02-29"');
+  delete packet.evidence[0].from;
+  const missing = errorFor(JSON.stringify(packet));
+  assert.equal(missing.code, 'missing_field');
+  assert.equal(missing.column, JSON.stringify(packet).indexOf('"evidence":[{') + '"evidence":['.length + 1);
 });

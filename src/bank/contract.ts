@@ -1,6 +1,7 @@
+import { parseSource } from '../vendor/source-map.js';
 import { parsePacket } from './parse.ts';
 
-export type Diagnostic = { code: string; pointers: string[]; line?: number };
+export type Diagnostic = { code: string; pointers: string[]; line?: number; column?: number };
 export type Preflight =
   | { valid: false; error: Diagnostic }
   | { valid: true; warnings: Diagnostic[] };
@@ -47,11 +48,21 @@ function intakeError(error: unknown): Diagnostic {
   return { code, pointers: [path] };
 }
 
+// Only re-read bytes that passed the parser's size and syntax checks.
+// Missing properties point to the enclosing object where they must be added.
+function locate(source: string, error: Diagnostic) {
+  if (['invalid_json', 'file_limit', 'duplicate_field', 'invalid_packet'].includes(error.code)) return error;
+  const { pointers } = parseSource(source);
+  const path = error.pointers[0];
+  const point = pointers[path]?.value ?? pointers[path.slice(0, path.lastIndexOf('/'))]?.value;
+  return point ? { ...error, line: point.line + 1, column: point.column + 1 } : error;
+}
+
 export function preflight(source: string): Preflight {
   try {
     parsePacket(source);
   } catch (error) {
-    return { valid: false, error: intakeError(error) };
+    return { valid: false, error: locate(source, intakeError(error)) };
   }
   return { valid: true, warnings: [] };
 }
