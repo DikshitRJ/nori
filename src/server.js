@@ -54,7 +54,7 @@ export function createApp({ register = createRegister(), token, launch = null, p
         if (req.method === 'GET' && !action) {
           const result = loanView(caseId);
           if (progress && result.agentUrl) {
-            const info = await progress(result.agentUrl, null).catch(() => ({ status: 'unavailable' }));
+            const info = await progress(result.agentUrl, result).catch(() => ({ status: 'unavailable' }));
             return json(res, 200, { ...loanView(caseId), progress: info });
           }
           return json(res, 200, result);

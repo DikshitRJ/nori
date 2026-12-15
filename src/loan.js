@@ -1,3 +1,4 @@
+import { reviewText } from './note-trace.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -5,7 +6,7 @@ import { parseSource } from './vendor/source-map.js';
 import { HttpError } from './http.js';
 import { ToolError } from './tools.js';
 
-export const loanTask = 'Review this synthetic dossier. Inspect its indicators and trace the exceptions to the documents. Preview the evidence note and call record_note once for TrueForge approval. Check read_note and report the outcome.';
+export const loanTask = 'Review this synthetic dossier. Inspect its indicators and trace the exceptions to the documents. Preview the evidence note and call record_note once for TrueForge approval. Call read_note and copy its reviewText verbatim as your entire reply.';
 
 const descriptions = {
   inspect_dossier: 'Read case status, checks and financial indicators with their source pointers.',
@@ -127,12 +128,15 @@ export function createLoanDesk({ now = Date.now, assess = evaluate } = {}) {
         };
       }
     }
+    if (name === 'read_note') {
+      return structuredClone({ ...entry.receipt, reviewText: reviewText(report, entry.receipt) });
+    }
     return structuredClone(entry.receipt);
   }
 
   function view(id) {
     const { source, until, ...result } = get(id);
-    return structuredClone({ ...result, caseId: id, instruction: loanTask + '\nCase ID: ' + id });
+    return structuredClone({ ...result, reviewText: reviewText(result.report, result.receipt), caseId: id, instruction: loanTask + '\nCase ID: ' + id });
   }
   return { load, call, view, connect(id, session) { get(id).agentUrl = session.agentUrl; get(id).uncertain = session.uncertain; } };
 }

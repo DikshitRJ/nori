@@ -1,3 +1,4 @@
+import { checkNote } from './note-trace.js';
 import { verifyTrace } from './trace.js';
 import { loanTools } from './loan.js';
 import { agent, loanAgent, provider } from './agent.js';
@@ -80,11 +81,15 @@ export async function sessionProgress(agentUrl, snapshot, send = request) {
   const start = events.find(e => e.type === 'turn.created');
   const state = events.findLast(e => e.type === 'turn.created' || e.type === 'turn.update' || e.type === 'turn.done');
   const metrics = state?.state?.metrics;
+  const completed = state?.type === 'turn.done' && snapshot;
+  const loan = completed && snapshot.preview?.note;
+  const clean = value => String(value ?? '').trim().replace(/\s+/g, ' ');
   const approval = events.findLast(e => e.type === 'user.tool_approval');
   return {
     status: state?.state?.status ?? 'unknown',
     decision: approval?.approval?.status ?? null,
-    verification: state?.type === 'turn.done' && snapshot ? verifyTrace(events, snapshot) : null,
+    verification: completed ? (loan ? checkNote : verifyTrace)(events, snapshot) : null,
+    ...(loan ? { textMatches: clean(state.state?.output?.content) === clean(snapshot.reviewText) } : {}),
     hasSummary: state?.type === 'turn.done' ? Boolean(state.state?.output?.content?.trim()) : null,
     seconds: start && state?.type === 'turn.done'
       ? Math.ceil((Date.parse(state.created_at) - Date.parse(start.created_at)) / 1000)

@@ -77,6 +77,11 @@ const Outcomes = () => {
           ' · '+progress.inputTokens+' input + '+progress.outputTokens+' output tokens'}
         {progress.hasSummary === false && ' · Check the session for a missing summary.'}
       </p>}
+      {progress?.verification && <p><b>{progress.verification}</b></p>}
+      {progress?.textMatches === false && <p role="alert" className="error">The session answer differs from the verified text. Use the cited record below.</p>}
+      {progress?.textMatches === true && <small>Session text matches the cited record.</small>}
+      <details open={progress?.textMatches === false}><summary>Verified text from the review log</summary>
+        <pre>{finalVerdict.reviewText}</pre></details>
       <details><summary>Instruction and case ID</summary><pre>{instruction}</pre></details>
     </section>}
     <div className="grid outcome">
