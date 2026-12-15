@@ -75,3 +75,24 @@ test('the six MCP tools carry the same evidence and receipt across requests', as
   assert.deepEqual(first, second);
   assert.deepEqual(await call('read_receipt'), first);
 });
+
+test('malformed calls and notifications leave the register unchanged', async t => {
+  const { rpc, caseId, post } = await fixture(t);
+  const args = { name: 'preview_register', arguments: { caseId } };
+  const preview = (await rpc('tools/call', args)).result.structuredContent;
+  const params = { name: 'apply_register', arguments: { caseId, proposalId: preview.proposalId } };
+  const message = { jsonrpc: '2.0', method: 'tools/call', params };
+  const notice = await post(message);
+  assert.equal(notice.status, 202);
+  for (const body of [null, [message], { ...message, id: null }, { ...message, id: 1, result: {} }]) {
+    assert.equal((await post(body)).status, 400);
+  }
+  const unsupported = await post({ ...message, id: 1 }, { 'mcp-protocol-version': 'unsupported' });
+  assert.equal(unsupported.status, 400);
+  assert.equal((await rpc('no-such-method')).error.code, -32601);
+  assert.equal((await rpc('tools/call', { name: 'unknown' })).error.code, -32602);
+  const bad = await rpc('tools/call', { ...params, arguments: { ...params.arguments, approved: true } });
+  assert.equal(bad.result.isError, true);
+  const read = await rpc('tools/call', { name: 'read_receipt', arguments: { caseId } });
+  assert.equal(read.result.structuredContent.applied, false);
+});
