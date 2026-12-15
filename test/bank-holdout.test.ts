@@ -3,30 +3,34 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync } from 'node:fs'
 import test from 'node:test'
 import { parsePacket } from '../src/bank/parse.ts'
 import { review } from '../src/bank/engine.ts'
 import { createBankStore } from '../src/bank/store.ts'
-import { inspectEvidence } from '../src/bank/tools.ts'
+import { bankConnector, inspectEvidence } from '../src/bank/tools.ts'
+import { filing } from '../src/bank/filing.ts'
+import { verifyFiling } from '../src/bank/verify.ts'
 import { createApp } from '../src/server.js'
-import { grade, keys, read, rejects, type Answer, type Key } from '../eval/holdout/grade.ts'
+import { grade, keys, read, rejects, type Key } from '../eval/holdout/grade.ts'
 
-const blind = existsSync(new URL('../eval/holdout/blind/keys/', import.meta.url))
 // Blind keys keep their frozen bytes (see reserved.sha256). Once revealed they run as regression cases.
-const all: Key[] = [...keys(), ...(blind ? keys('blind/keys/').map(k => ({ ...k, label: 'regression' })) : [])]
+const regression = keys('blind/keys/').map(k => ({ ...k, label: 'regression' }))
+const all: Key[] = [...keys(), ...regression]
 const source = (k: Key) => read(k.label === 'holdout' ? k.packet : 'blind/' + k.packet)
+const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 
 test('the holdout covers the eight planned cases', () => {
-  assert.deepEqual(keys().map(k => k.case), ['H2', 'H3', 'H4', 'H5', 'H6', 'H8'])
-  assert.ok(keys().filter(k => k.valid).every(k => k.ledgerPaise === k.familyPaise! + k.unattributedPaise!),
+  assert.deepEqual(regression.map(k => k.case), ['H1', 'H7'])
+  assert.deepEqual(all.filter(k => k.valid).map(k => k.case).sort(), ['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'H7'])
+  assert.deepEqual(all.filter(k => !k.valid).map(k => k.case), ['H8'])
+  assert.ok(all.filter(k => k.valid).every(k => k.ledgerPaise === k.familyPaise! + k.unattributedPaise!),
     'Each key must satisfy ledger = family + unattributed')
 })
 
 for (const key of all.filter(k => k.valid)) {
   test(key.case + ' (' + key.label + ') matches the hand key exactly', () => {
     const packet = parsePacket(source(key))
-    const result = grade(key, review(packet) as unknown as Answer)
+    const result = grade(key, review(packet))
     assert.equal(result.paiseError, 0, 'absolute paise error')
     assert.equal(result.unsupported, 0, 'unsupported links')
     assert.deepEqual(result.missingCitations, [], 'missing citations')
@@ -34,25 +38,50 @@ for (const key of all.filter(k => k.valid)) {
     assert.deepEqual(result.errors, [])
   })
 
-  test(key.case + ' (' + key.label + ') row pointers resolve to the cited rows', () => {
-    const packet = parsePacket(source(key))
-    for (const [rowId, pointer] of Object.entries(key.pointers!)) {
-      const [, list, index] = pointer.split('/')
-      assert.equal((packet as any)[list][Number(index)].rowId, rowId, pointer)
-    }
-    // The evidence tool must report the same pointer for every evidence row.
-    const rows = inspectEvidence({ packet, report: review(packet) } as any).evidenceRows
-    const want = Object.entries(key.pointers!).filter(([, p]) => p.startsWith('/evidence/'))
-    assert.deepEqual(rows.map(r => [r[0], r[1]]), want)
-  })
-
-  test(key.case + ' (' + key.label + ') previews with the priority follow-up and the expected status', t => {
+  test(key.case + ' (' + key.label + ') row pointers resolve to the cited rows', t => {
     const store = createBankStore(':memory:')
     t.after(() => store.close())
-    const handle = store.load(source(key))
-    const proposal = store.preview(handle, key.actions![0].id)
+    const snapshot = store.view(store.load(source(key)))
+    const pointers = Object.entries(key.pointers!)
+    for (const list of ['credits', 'evidence'] as const) {
+      const rows = snapshot.packet[list].map((r, i) => [r.rowId, '/' + list + '/' + i])
+      assert.deepEqual(rows, pointers.filter(([, p]) => p.startsWith('/' + list + '/')))
+    }
+    // The evidence tool must report the same pointer for every evidence row.
+    const evidence = inspectEvidence(snapshot)
+    assert.ok('evidenceRows' in evidence)
+    const want = pointers.filter(([, p]) => p.startsWith('/evidence/'))
+    assert.deepEqual(evidence.evidenceRows.map(r => [r[0], r[1]]), want)
+  })
+
+  test(key.case + ' (' + key.label + ') rehearses the priority action and verifies the mock filing', t => {
+    const store = createBankStore(':memory:')
+    t.after(() => store.close())
+    const text = source(key)
+    const handle = store.load(text)
+    const tools = bankConnector(store, handle)
+    const ledger = tools.call('inspect_case')
+    assert.ok('ledgerPaise' in ledger)
+    assert.equal(ledger.ledgerPaise, key.ledgerPaise)
+    const evidence = tools.call('inspect_evidence')
+    assert.ok('actions' in evidence)
+    const actionId = evidence.actions[0].id
+    assert.equal(actionId, key.actions![0].id)
+    const proposal = tools.call('preview_report', { actionId })
+    assert.ok('reportDigest' in proposal && 'action' in proposal)
     assert.equal(proposal.status, key.previewStatus)
     assert.equal(store.view(handle).receipt.applied, false)
+    tools.call('submit_case_report', { proposalId: proposal.proposalId })
+    const receipt = tools.call('read_receipt')
+    assert.ok('applied' in receipt && receipt.applied)
+    assert.equal(receipt.reportDigest, proposal.reportDigest)
+    const exported = filing(store.view(handle), false)
+    assert.deepEqual(grade(key, exported.content.report).errors, [])
+    const checked = verifyFiling(text, JSON.stringify(exported))
+    assert.equal(checked.status, key.previewStatus)
+    assert.equal(checked.mode, 'rehearsal')
+    assert.equal(checked.inputDigest, sha(text))
+    assert.equal(checked.reportDigest, receipt.reportDigest)
   })
 }
 
@@ -78,17 +107,22 @@ for (const key of all.filter(k => !k.valid)) {
     // Live mode would launch a session; rehearsal mode would stage a preview.
     for (const token of [randomUUID(), undefined]) {
       const launchBank = t.mock.fn(async () => ({ agentUrl: 'http://127.0.0.1/sessions/none' }))
-      const server = createApp({ bankPath: ':memory:', token, launchBank })
+      const settings = { bankPath: ':memory:', token, launchBank, ready: () => true as const }
+      const server = createApp(settings)
       server.listen(0, '127.0.0.1')
       await once(server, 'listening')
       try {
-        const response = await fetch('http://127.0.0.1:' + (server.address() as any).port + '/api/bank', {
-          method: 'POST', headers: { 'content-type': 'application/json' }, body: text,
-        })
-        const body = await response.json()
-        assert.equal(response.status, 400)
-        assert.equal(body.handle, undefined)
-        assert.equal(body.preview, undefined)
+        const address = server.address()
+        assert.ok(address && typeof address !== 'string')
+        for (const amount of [key.amountToken!, ...key.variants!]) {
+          const response: Response = await fetch('http://127.0.0.1:' + address.port + '/api/bank', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: text.replace(key.amountToken!, amount),
+          })
+          const body = await response.json()
+          assert.equal(response.status, 400)
+          assert.deepEqual(Object.keys(body), ['error'])
+          assert.match(body.error, new RegExp('^' + key.rejectPointer + ':'))
+        }
         assert.equal(launchBank.mock.callCount(), 0)
       } finally {
         await new Promise(resolve => server.close(resolve))
@@ -97,9 +131,13 @@ for (const key of all.filter(k => !k.valid)) {
   })
 }
 
-test('revealed blind packets and keys match the hashes committed before the blind run', { skip: !blind }, () => {
-  for (const line of read('reserved.sha256').trim().split('\n')) {
+test('revealed blind packets and keys match the hashes committed before the blind run', () => {
+  const expected = regression.flatMap(k => [k.packet, k.packet.replace('packets/', 'keys/')])
+  const paths = read('reserved.sha256').trim().split('\n').map(line => {
     const [hash, path] = line.split(/\s+/)
-    assert.equal(createHash('sha256').update(read('blind/' + path)).digest('hex'), hash, path)
-  }
+    assert.ok(expected.includes(path))
+    assert.equal(sha(read('blind/' + path)), hash, path)
+    return path
+  })
+  assert.deepEqual(paths.sort(), expected.sort())
 })
