@@ -7,7 +7,7 @@ import {createHash} from 'node:crypto'
 import {analyze} from '../src/bank/analysis.ts'
 import {sensitivity} from '../src/bank/sensitivity.ts'
 import {
-  lines, lineSummary, consistentUpdate, previewExpired, controls, analysisMenu, scopePanel,
+  matchingScope, revisionDetails, lines, lineSummary, consistentUpdate, previewExpired, controls, analysisMenu, scopePanel,
   dayPanel, senderPanel, requestsPanel, coveragePanel, submitDraft, setDraft,
   fileMatches, transferSelection, impactDetail, validationPanel
 } from '../public/bank/app.js'
@@ -329,4 +329,17 @@ test('draft validation exposes safe field locations and is cleared on a new draf
   assert.doesNotMatch(validationPanel({valid:true,warnings:[{code:'<b>',pointers:['<details>']}]}).value, /<b><b>|<code><details>/)
   setDraft(c, '{}', 'replacement')
   assert.equal(c.preflight, null)
+})
+
+test('revision breakdown splits net change and never equates unmatched alert scopes', async () => {
+  const {compareRevisions} = await import('../src/bank/delta.ts')
+  const a = sample()
+  assert.ok(matchingScope(a,sample('decoy')))
+  for (const key of ['caseId','from','to','recipientPersonId','recipientId']) {
+    assert.ok(!matchingScope(a,{...a,[key]:'OTHER'}))
+  }
+  const output = revisionDetails(compareRevisions(a,sample('decoy'))).value
+  assert.match(output,/40,000/)
+  assert.match(output,/missing owner/)
+  assert.match(revisionDetails(compareRevisions(a,sample('conflict'))).value,/partial/)
 })

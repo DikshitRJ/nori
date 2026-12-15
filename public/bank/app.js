@@ -790,6 +790,44 @@ export function lineSummary(line) {
   return parts.join(' · ')
 }
 
+export function matchingScope(left, right) {
+  return ['caseId','recipientId','recipientPersonId','from','to'].every(k=>left[k]===right[k])
+}
+
+export function revisionDetails(result) {
+  const {change,turnover,exposureChange,before,after,followUps} = result
+  const rows = [['Counted','ledgerPaise'],['Family','familyPaise'],['Remainder','unattributedPaise']]
+  return html`<p>Case A is the baseline. Case B is the revision. Increases and decreases show changes in counted amounts, never cash movements.</p>
+    ${before.partial||after.partial?html`<p class="warn">At least one ledger is partial. Withheld entries have no assigned value.</p>`:''}
+    ${rows.map(([title,field])=>html`<section class="block">
+      <h3>${title} · ${delta(change[field])}</h3>
+      <p>Increases ${money(turnover.added[field])} · Decreases ${money(turnover.removed[field])}</p>
+      <p>Flagged ${delta(exposureChange.flagged[field])} · Other credits ${delta(exposureChange.unflagged[field])}</p>
+    </section>`)}
+    <h3>Priority change</h3>
+    <p>${followUps.before[0].id.replaceAll('_',' ')} → ${followUps.after[0].id.replaceAll('_',' ')}</p>
+    <p>${followUps.targetsChanged?'The requested records changed.':'The same supporting records are requested.'}</p>`
+}
+
+async function reconcilePair(button) {
+  const [a,b] = cases.map(c=>c.data)
+  button.disabled = true
+  button.textContent = 'Reconciling…'
+  try {
+    const result = await request('/api/bank/compare',JSON.stringify({original:a.handle,revised:b.handle}))
+    if (!button.isConnected || cases[0].data!==a || cases[1].data!==b) return
+    if (result.inputDigest?.before!==a.digest || result.inputDigest?.after!==b.digest) {
+      throw new Error('Source digests changed. Refresh both cases.')
+    }
+    open('Reconcile revisions · B − A',revisionDetails(result))
+  } catch (error) {
+    if (button.isConnected) open('Reconciliation unavailable',html`<p role="alert">${error.message}</p>`)
+  } finally {
+    button.disabled = false
+    button.textContent = 'Reconcile revisions'
+  }
+}
+
 function compare() {
   const box = $('#comparison')
   if (!cases.every(c=>c.data)) { box.replaceChildren(); return }
@@ -823,6 +861,9 @@ function compare() {
           <tr><th>${label}</th><td>${money(a[key])}</td><td>${money(b[key])}</td></tr>`)}</tbody>
       </table>
       <p>Compared by transaction ID only. Shared IDs do not establish that two cases describe the same payment.${a.partial||b.partial?' At least one counted total is partial.':''}</p>
+      ${matchingScope(cases[0].data.packet,cases[1].data.packet)
+        ? html`<button data-revision class="quiet">Reconcile revisions</button>`
+        : html`<p class="warn">These packets have different scopes. Treat them as separate alerts.</p>`}
       ${list.length?list.slice(0,2):html`<p>No differences in credit rows, flags or linked evidence.</p>`}
       ${list.length>2?html`<details><summary>Other differences</summary>${list.slice(2)}</details>`:''}
     </section>`.value
@@ -882,6 +923,8 @@ function edit(c) {
 }
 
 function comparePair(e) {
+  const revision = e.target.closest('[data-revision]')
+  if (revision) return reconcilePair(revision)
   const target = e.target.closest('[data-pair]')
   if (!target) return
   const id = target.dataset.pair
