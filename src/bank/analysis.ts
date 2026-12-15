@@ -70,6 +70,17 @@ function rowControls(packet: Packet, report: Report) {
 
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 
+function bookedOwners(transfers: Transfer[]) {
+  // A person ID is present only when the booking has one documented owner.
+  // Never infer continuity on days with no evidence or disputed ownership.
+  const groups = Map.groupBy(transfers, t => t.personId);
+  return [...groups].flatMap(([personId, rows]) => personId ? [{
+    personId, dates: unique(rows.map(t => t.date)),
+    sources: unique(rows.flatMap(t => [...t.creditIds, ...t.ownerIds])),
+    paise: rows.reduce((sum, t) => sum + t.paise, 0),
+  }] : []).sort((a, b) => compare(a.dates[0], b.dates[0]) || compare(a.personId, b.personId));
+}
+
 function senderExposure({ transfers, ledgerPaise }: Report) {
   const groups = Map.groupBy(transfers, t => t.senderId);
   const denominator = BigInt(ledgerPaise);
@@ -78,8 +89,9 @@ function senderExposure({ transfers, ledgerPaise }: Report) {
   const entries = [...groups].map(([senderId, rows]) => {
     const total = totals(rows);
     const scaled = BigInt(total.ledgerPaise) * 10_000n;
-    const personIds = unique(rows.flatMap(t => t.personId ? [t.personId] : []));
-    const sender = { senderId, personIds, ...total, shareBps: Number(scaled / denominator) };
+    const owners = bookedOwners(rows);
+    const personIds = owners.map(o => o.personId).sort();
+    const sender = { senderId, personIds, owners, ...total, shareBps: Number(scaled / denominator) };
     return { sender, remainder: scaled % denominator };
   });
   entries.sort((a, b) => Number(b.remainder - a.remainder) || compare(a.sender.senderId, b.sender.senderId));

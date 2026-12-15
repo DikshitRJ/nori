@@ -143,3 +143,22 @@ test('evidence follow-ups separate different owner periods and prioritize confli
   ]);
   assert.deepEqual(a.senders.map(s => s.personIds), [['P', 'Q'], []]);
 });
+
+test('account handovers list only the booking dates backed by a unique owner', () => {
+  const credits = [c1, { ...c2, senderId: 'S' },
+    { ...c1, transactionId: 'T3', rowId: 'C3', date: '2026-02-12' },
+    { ...c1, transactionId: 'T4', rowId: 'C4', date: '2026-02-24' },
+    { ...c1, transactionId: 'T5', rowId: 'C5', date: '2026-02-13' }];
+  const a = run({ credits, evidence: [
+    { ...owner, personId: 'Z', to: '2026-02-12' },
+    { ...owner, personId: 'Q', rowId: 'O2', from: '2026-02-12', to: '2026-02-12' },
+    { ...owner, rowId: 'O3', from: '2026-02-20' }, link,
+  ] });
+  assert.deepEqual(a.senders[0].owners, [
+    { personId: 'Z', dates: [span.from], sources: ['C1', 'O'], paise: 101 },
+    { personId: 'P', dates: ['2026-02-24', span.to], sources: ['C2', 'C4', 'O3'], paise: 110 },
+  ]);
+  assert.equal(a.senders[0].ledgerPaise, 413);
+  assert.equal(a.senders[0].familyPaise, 110);
+  assert.deepEqual(a.requests.map(r => r.reason), ['owner_conflict', 'missing_owner', 'missing_relationship']);
+});
