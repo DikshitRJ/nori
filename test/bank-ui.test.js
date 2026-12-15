@@ -292,3 +292,24 @@ test('intake verifies submitted UTF-8 bytes and identifies server-recovered case
   assert.equal(data.replayed,true)
   assert.match(controls({data}).value,/Recovered the existing case/)
 })
+
+import {impactDetail} from '../public/bank/app.js'
+
+test('single-row simulation warns on dropped conflicts and refuses a different snapshot', () => {
+  const data = {handle:'packet',digest:'digest',report:{ledgerPaise:4000000,familyPaise:0,partial:false}}
+  const before = structuredClone(data)
+  const effect = {...data.report, rows:[{
+    rowId:'O2',effect:'verdict_change',supportCount:1,deltaFamilyPaise:4000000,
+    conflictsRemoved:['T4'],affected:[{transactionId:'T4',from:'owner_conflict',to:'family',paise:4000000,creditIds:['C4']}]
+  }]}
+  const markup = impactDetail(data,effect,'O2').value
+  assert.match(markup,/would hide a conflict on T4/)
+  assert.match(markup,/Ownership conflict → Family link/)
+  assert.match(markup,/₹0.00 → ₹40,000.00/)
+  assert.match(markup,/\[C4\]/)
+  assert.doesNotMatch(markup,/<button/)
+  for (const diff of [{handle:'other'},{digest:'other'},{familyPaise:1},{partial:true},{rows:[]}]) {
+    assert.throws(()=>impactDetail(data,{...effect,...diff},'O2'),/mismatch/)
+  }
+  assert.deepEqual(data,before)
+})

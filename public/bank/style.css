@@ -188,3 +188,7 @@ textarea { padding:16px; min-height:48vh; width:100%; border:1px solid #95b0a4; 
 .case-jump { border-top:1px solid var(--rule); padding:14px var(--pad); justify-content:space-between; font-size:.86rem }
 .case:focus-visible,.failure:focus-visible,.alert:focus-visible { outline:3px solid #1f65ce; outline-offset:-3px }
 #content button, #content summary { scroll-margin-top:86px }
+
+.record button[data-impact] { margin-top:10px }
+.impact { background:#fff; border:1px solid var(--rule); padding:12px; margin-top:10px; border-radius:8px }
+.impact small { margin-top:8px }

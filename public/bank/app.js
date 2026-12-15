@@ -298,12 +298,63 @@ function sourceRecord(data, id) {
       <h3>${row.rowId} · ${row.type === 'assertion' ? 'Customer assertion · unverified' : row.type || 'Ledger credit'}</h3>
       ${row.from ? html`<p>Effective ${row.from} to ${row.to}</p>` : ''}
       ${recordGrid(row,'/'+table+'/'+index)}
+      ${table==='evidence'?html`<button class="text" data-impact="${id}" data-snapshot="${data.handle}" aria-expanded="false">What depends on this evidence?</button>
+        <div class="impact" aria-live="polite" hidden></div>`:''}
     </section>`
   }
   const segments = id.split('/').slice(1)
   let value = packet
   for (const key of segments) value = Object.hasOwn(value || {},key) ? value[key] : undefined
   return html`<section class="record"><h3>${id}</h3><pre>${JSON.stringify(value,null,2)}</pre></section>`
+}
+
+const impacts = new WeakMap()
+
+export function impactDetail(data,result,id) {
+  const row = result.rows.find(item=>item.rowId===id)
+  if (!row || (result.digest && result.digest!==data.digest) || (result.handle && result.handle!==data.handle) ||
+      result.ledgerPaise!==data.report.ledgerPaise || result.familyPaise!==data.report.familyPaise ||
+      result.partial!==data.report.partial) throw new Error('Sensitivity snapshot mismatch.')
+  const explanation = {
+    verdict_change:'Transfer classifications would change.',
+    redundant_support:'The remaining evidence supports the same classifications.',
+    assertion_only:'This statement supplies context only and cannot prove a relationship.',
+    unused:'No counted transfer relies on this row.'
+  }
+  return html`
+    <h3>Hypothetical review without ${row.rowId}</h3>
+    <p>${explanation[row.effect]} Original transfers citing this row · ${row.supportCount}.</p>
+    <p>Documented family · ${money(result.familyPaise)} → ${money(result.familyPaise+row.deltaFamilyPaise)} (${delta(row.deltaFamilyPaise)})</p>
+    <p>Counted amount stays ${money(result.ledgerPaise)}${result.partial?' (partial)':''}.</p>
+    ${row.conflictsRemoved.length?html`<p class="warn">Removing a record would hide a conflict on ${row.conflictsRemoved.join(', ')}. Reconcile all originals before drawing a conclusion.</p>`:''}
+    ${row.affected.map(t=>html`<p><b>${t.transactionId} · ${money(t.paise)}</b> [${t.creditIds.join(', ')}]<br>
+      ${verdicts[t.from]} → ${verdicts[t.to]}</p>`)}
+    <small>Single-row simulation. Effects can overlap. Do not add them. The original evidence, report and register are unchanged.</small>`
+}
+
+async function showImpact(button) {
+  const detail = button.nextElementSibling
+  const data = cases.find(c=>c.data?.handle===button.dataset.snapshot)?.data
+  if (!data) return
+  if (!detail.hidden) {
+    detail.hidden = true
+    button.setAttribute('aria-expanded','false')
+    return
+  }
+  detail.hidden = false
+  detail.textContent = 'Replaying the evidence check…'
+  button.setAttribute('aria-expanded','true')
+  button.disabled = true
+  try {
+    if (!impacts.has(data)) impacts.set(data,request('/api/bank/'+encodeURIComponent(data.handle)+'/sensitivity'))
+    const result = await impacts.get(data)
+    if (button.isConnected) detail.innerHTML = impactDetail(data,result,button.dataset.impact).value
+  } catch {
+    impacts.delete(data)
+    detail.textContent = 'Cannot verify the simulation for this packet. Use the original report.'
+  } finally {
+    button.disabled = false
+  }
 }
 
 function trace(data,t) {
@@ -885,6 +936,10 @@ function setup(c) {
 }
 if (inspector) {
   $('#close').onclick = () => inspector.close()
+  inspector.addEventListener('click',event=>{
+    const button = event.target.closest('[data-impact]')
+    if (button) showImpact(button)
+  })
   $('#comparison').addEventListener('click',comparePair)
   cases.forEach(setup)
   request('/api/mode').then(({live})=>modeLabel(live))
