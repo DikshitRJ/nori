@@ -53,7 +53,7 @@ test('offline checks never create, migrate or repair a file, and failures omit t
   assert.equal(result.status, 1);
   assert.equal(result.stdout, '{"ok":false}\n');
   assert.equal(result.stderr, '');
-  db.exec('DROP TABLE bank_events; PRAGMA user_version = 0; PRAGMA application_id = 0');
+  db.exec('DROP TABLE bank_reservations; DROP TABLE bank_events; PRAGMA user_version = 0; PRAGMA application_id = 0');
   const before = readFileSync(path);
   assert.throws(() => checkRegister(path), /current bank register/);
   assert.deepEqual(readFileSync(path), before);

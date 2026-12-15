@@ -163,14 +163,34 @@ export function createBankStore(path = ':memory:', now = Date.now) {
     }
   }
 
-  function load(source: string) {
+  function insert(source: string, keyHash?: string) {
     const report = review(parsePacket(source));
     const handle = randomUUID();
+    expectOne(db.prepare('INSERT INTO packets VALUES (?, ?, ?, ?)')
+      .run(handle, sha(source), source, JSON.stringify(report)));
+    if (keyHash) {
+      expectOne(db.prepare('INSERT INTO bank_reservations VALUES (?, ?)').run(keyHash, handle));
+    }
+    append(db, snapshot(db, handle), clock(now), undefined, false, keyHash);
+    return handle;
+  }
+
+  function reserve(source: string, keyHash: string) {
+    if (typeof keyHash !== 'string' || !/^[a-f0-9]{64}$/.test(keyHash)) {
+      throw new ToolError('Expected a SHA-256 upload key digest.');
+    }
     return atomic(() => {
-      expectOne(db.prepare('INSERT INTO packets VALUES (?, ?, ?, ?)')
-        .run(handle, sha(source), source, JSON.stringify(report)));
-      append(db, snapshot(db, handle), clock(now));
-      return handle;
+      const match = db.prepare(`SELECT r.handle, p.source FROM bank_reservations r
+        LEFT JOIN packets p USING(handle) WHERE keyHash = ?`).get(keyHash);
+      if (!match) return { handle: insert(source, keyHash), created: true };
+      const handle = String(match.handle);
+      verifiedCase(db, handle);
+      if (source !== match.source) {
+        throw Object.assign(new ToolError('Upload key already bound to different input.'), {
+          code: 'IDEMPOTENCY_CONFLICT',
+        });
+      }
+      return { handle, created: false };
     });
   }
 
@@ -222,7 +242,8 @@ export function createBankStore(path = ':memory:', now = Date.now) {
   }
 
   return {
-    load, preview, inspect,
+    load: (source: string) => atomic(() => insert(source)),
+    reserve, preview, inspect,
     view: (handle: string) => inspect(handle).snapshot,
     history: (handle: string) => inspect(handle).entries,
     submit: (handle: string, proposalId: string) => decide(handle, proposalId, true),

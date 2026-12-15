@@ -179,3 +179,37 @@ test('a missing filed row cannot masquerade as a pending request', t => {
   assert.throws(() => store.view(handle), /event chain/);
   assert.throws(() => store.submit(handle, proposalId), /event chain/);
 });
+
+test('upload reservations coalesce across connections and reopens by exact source bytes', t => {
+  const { store, path, db } = fixture(t);
+  const key = sha('stable-retry');
+  const result = store.reserve(example, key);
+  assert.equal(result.created, true);
+  const fresh = createBankStore(path);
+  try {
+    assert.deepEqual(fresh.reserve(example, key), { handle: result.handle, created: false });
+    assert.throws(() => fresh.reserve(example + ' ', key), { code: 'IDEMPOTENCY_CONFLICT' });
+    assert.notEqual(fresh.reserve(example, sha('other-try')).handle, result.handle);
+    const p = fresh.preview(result.handle, 'missing_owner');
+    const receipt = fresh.submit(result.handle, p.proposalId);
+    assert.deepEqual(store.view(store.reserve(example, key).handle).receipt, receipt);
+    assert.equal(store.history(result.handle).length, 3);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM bank_reservations').get()?.n, 2);
+  } finally {
+    fresh.close();
+  }
+});
+
+test('upload key and packet are created atomically, and key substitution breaks verification', t => {
+  const { store, db } = fixture(t);
+  const key = sha('retry');
+  assert.throws(() => store.reserve(example, 'raw-string'), /digest/);
+  assert.throws(() => store.reserve('{}', key), TypeError);
+  db.exec('CREATE TRIGGER skip_key BEFORE INSERT ON bank_reservations BEGIN SELECT RAISE(IGNORE); END');
+  assert.throws(() => store.reserve(example, key), /unconfirmed/);
+  db.exec('DROP TRIGGER skip_key');
+  assert.equal(db.prepare('SELECT count(*) AS n FROM packets').get()?.n, 1);
+  const result = store.reserve(example, key);
+  db.prepare('UPDATE bank_reservations SET keyHash = ?').run(sha('different'));
+  assert.throws(() => store.view(result.handle), /event chain/);
+});

@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 
 // File marker 'NORI'. Never claim a populated, unrecognized SQLite file.
 const applicationId = 0x4e4f5249;
-const version = 2;
+const version = 3;
 const tables = [
   `CREATE TABLE packets (
     handle TEXT PRIMARY KEY, digest TEXT NOT NULL, source TEXT NOT NULL, report TEXT NOT NULL
@@ -26,6 +26,11 @@ const events = `CREATE TABLE bank_events (
   PRIMARY KEY (handle, sequence)
 ) STRICT`;
 
+const reservations = `CREATE TABLE bank_reservations (
+  keyHash TEXT PRIMARY KEY CHECK(length(keyHash) = 64 AND keyHash NOT GLOB '*[^a-f0-9]*'),
+  handle TEXT UNIQUE NOT NULL REFERENCES packets
+) STRICT`;
+
 function checkSchema(db: DatabaseSync, expected: string[]) {
   const entries = db.prepare("SELECT sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'").all();
   // Published layouts have fixed declarations. Reject unknown indexes, views
@@ -43,7 +48,7 @@ export function checkCurrentSchema(db: DatabaseSync) {
       db.prepare('PRAGMA user_version').get()?.user_version !== version) {
     throw new Error('A current bank register is required.');
   }
-  checkSchema(db, [...tables, events]);
+  checkSchema(db, [...tables, events, reservations]);
 }
 
 // Called in a single immediate transaction, including initial schema creation.
@@ -51,19 +56,24 @@ export function initialize(db: DatabaseSync, importCase: (handle: string) => voi
   const marker = db.prepare('PRAGMA application_id').get()?.application_id;
   const current = db.prepare('PRAGMA user_version').get()?.user_version;
   if (marker === applicationId && current === version) {
-    checkSchema(db, [...tables, events]);
+    checkSchema(db, [...tables, events, reservations]);
     return;
   }
-  const initial = marker === 0 && current === 0;
-  if (!initial && !(marker === applicationId && current === 1)) throw new Error('Unknown bank register version.');
-  if (initial && !db.prepare('SELECT name FROM sqlite_schema LIMIT 1').get()) {
-    for (const sql of tables) db.exec(sql);
+  if (marker === applicationId && current === 2) {
+    checkSchema(db, [...tables, events]);
+  } else {
+    const initial = marker === 0 && current === 0;
+    if (!initial && !(marker === applicationId && current === 1)) throw new Error('Unknown bank register version.');
+    if (initial && !db.prepare('SELECT name FROM sqlite_schema LIMIT 1').get()) {
+      for (const sql of tables) db.exec(sql);
+    }
+    checkSchema(db, tables);
+    db.exec(events);
+    // Record one import event at migration time. Legacy stores did not keep
+    // original timestamps, so none are inferred.
+    for (const { handle } of db.prepare('SELECT handle FROM packets').iterate()) importCase(String(handle));
   }
-  checkSchema(db, tables);
-  db.exec(events);
-  // Record one import event at migration time. Legacy stores did not keep
-  // original timestamps, so none are inferred.
-  for (const { handle } of db.prepare('SELECT handle FROM packets').iterate()) importCase(String(handle));
+  db.exec(reservations);
   db.exec('PRAGMA application_id = ' + applicationId);
   db.exec('PRAGMA user_version = ' + version);
 }

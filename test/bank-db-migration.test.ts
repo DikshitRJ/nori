@@ -65,7 +65,7 @@ test('upgrade an unversioned register without fabricating history or changing re
 
   // The original version had these three application tables and no file markers.
   const db = new DatabaseSync(path);
-  db.exec('DROP TABLE bank_events; PRAGMA application_id = 0; PRAGMA user_version = 0');
+  db.exec('DROP TABLE bank_reservations; DROP TABLE bank_events; PRAGMA application_id = 0; PRAGMA user_version = 0');
   db.close();
   const now = Date.now();
   const after = createBankStore(path, () => now);
@@ -99,7 +99,7 @@ test('legacy receipt inconsistencies roll back the whole upgrade including prior
   store.close();
   const db = new DatabaseSync(path);
   try {
-    db.exec('DROP TABLE bank_events; PRAGMA application_id = 0; PRAGMA user_version = 0');
+    db.exec('DROP TABLE bank_reservations; DROP TABLE bank_events; PRAGMA application_id = 0; PRAGMA user_version = 0');
     const write = db.prepare('UPDATE filings SET receipt = ?');
     write.run(JSON.stringify({ ...receipt, reportId: receipt.receiptId }));
     assert.throws(() => createBankStore(path), /Ambiguous bank record identifiers/);
@@ -112,4 +112,18 @@ test('legacy receipt inconsistencies roll back the whole upgrade including prior
   } finally {
     db.close();
   }
+});
+
+test('registers with existing event chains acquire upload bindings without rewriting history', t => {
+  const path = filename(t);
+  const old = createBankStore(path);
+  const handle = old.load(readFileSync(new URL('../examples/bank/ordinary.json', import.meta.url), 'utf8'));
+  const entries = old.history(handle);
+  old.close();
+  const db = new DatabaseSync(path);
+  db.exec('DROP TABLE bank_reservations; PRAGMA user_version = 2');
+  db.close();
+  const upgraded = createBankStore(path);
+  assert.deepEqual(upgraded.history(handle), entries);
+  upgraded.close();
 });
