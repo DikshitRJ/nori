@@ -68,6 +68,10 @@ export function registerReport(path: string, asOf = Date.now()) {
   let leastRemainingMs: number | null = null;
   let mostOverdueMs: number | null = null;
   let imported = 0;
+  const evidence = {
+    countedTransfers: 0, coalescedCopies: 0, excludedScopeRows: 0,
+    withheldGroups: 0, withheldRows: 0, missingFlags: 0, creditRows: 0,
+  };
   const { counts } = checkRegister(path, undefined, ({ snapshot, entries }) => {
     if (entries.some(e => Date.parse(e.at) > asOf)) throw new Error('Clock precedes the current register.');
     const { preview, receipt, report } = snapshot;
@@ -82,8 +86,22 @@ export function registerReport(path: string, asOf = Date.now()) {
     inputs.count(snapshot.digest, receipt.applied, receipt.status === 'denied');
     add(byStatus[status], report);
     add(receipt.applied ? filed : unfiled, report);
-    for (const t of report.transfers) countedPaise += BigInt(t.paise);
+    evidence.creditRows += snapshot.packet.credits.length;
+    evidence.missingFlags += report.missingFlags.length;
+    for (const t of report.transfers) {
+      countedPaise += BigInt(t.paise);
+      evidence.countedTransfers++;
+      evidence.coalescedCopies += t.creditIds.length - 1;
+    }
+    for (const excluded of report.exclusions) {
+      if (excluded.reason === 'conflicting_duplicate') {
+        evidence.withheldGroups++;
+        evidence.withheldRows += excluded.creditIds.length;
+      } else evidence.excludedScopeRows += excluded.creditIds.length;
+    }
   });
+  if (evidence.creditRows !== evidence.countedTransfers + evidence.coalescedCopies +
+      evidence.excludedScopeRows + evidence.withheldRows) throw new Error('Credit rows do not reconcile.');
   reconcile([filed, unfiled], counts.cases, countedPaise);
   reconcile(Object.values(byStatus), counts.cases, countedPaise);
   return {
@@ -91,6 +109,10 @@ export function registerReport(path: string, asOf = Date.now()) {
     scope: 'Workload across submitted packets. Amounts can overlap and cannot establish distinct funds.',
     cases: counts.cases, exactPacketBytes: inputs.summary(),
     filed: format(filed), unfiled: format(unfiled),
+    evidence: {
+      ...evidence, fundsOrigin: 'unverified', alertDisposition: 'open',
+      limit: 'Amounts exclude conflicting groups. An absent flag has no known amount.',
+    },
     recovery: {
       readExistingReceipt: filed.cases,
       inspectOriginalSession: byStatus.pending.cases,

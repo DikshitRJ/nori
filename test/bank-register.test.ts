@@ -101,3 +101,23 @@ test('recovery counts identify time-critical requests without suggesting another
   assert.equal(later.longestExpiredByMs, 40000);
   assert.equal(later.expiredNoApproval, 3);
 });
+
+test('every raw credit appears in the control totals once, and missing flags have no implied amount', t => {
+  const { path, store } = register(t);
+  const compound = JSON.parse(sample('conflict'));
+  compound.flaggedIds.push('T5');
+  compound.credits.push({ ...compound.credits[0], rowId: 'copy' });
+  compound.credits.push({ ...compound.credits[1], rowId: 'elsewhere', recipientId: 'another' });
+  store.load(JSON.stringify(compound));
+  const report = registerReport(path, start);
+  assert.equal(report.evidence.creditRows, 7);
+  assert.equal(report.evidence.countedTransfers, 3);
+  assert.equal(report.evidence.coalescedCopies, 1);
+  assert.equal(report.evidence.excludedScopeRows, 1);
+  assert.equal(report.evidence.withheldGroups, 1);
+  assert.equal(report.evidence.withheldRows, 2);
+  assert.equal(report.evidence.missingFlags, 1);
+  assert.equal(report.unfiled.ledgerPaise, '12000000');
+  assert.equal(report.evidence.fundsOrigin, 'unverified');
+  assert.equal(report.evidence.alertDisposition, 'open');
+});
