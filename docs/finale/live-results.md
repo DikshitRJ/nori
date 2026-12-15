@@ -37,3 +37,16 @@ Each case was loaded into the desk with the fixed instruction and ran in its own
 - Time: 7–8 seconds of agent time per case, not counting how long the human takes to decide.
 
 **Limits:** this is a small sample from one session. The three new inputs were written by the team, not by independent judges.
+
+## Release-branch check
+
+Two more sessions were run on the `release/finale-prep` branch, which adds the BOM fix, with the same configuration.
+
+| Case | Decision | Desk verification | Counted / Documented family / Without link (paise) | Follow-up | Tokens in / out |
+| --- | --- | --- | --- | --- | --- |
+| [Ordinary](../../examples/bank/ordinary.json) | Approve | Approved report and receipt match | 16,000,000 / 16,000,000 / 0 | `review` | 11,479 / 388 |
+| Same name, saved with a UTF-8 byte-order mark | Deny | Native denial, no filing | 16,000,000 / 12,000,000 / 4,000,000 | `missing_owner` | 11,034 / 366 |
+
+The first attempt at the byte-order-mark case failed with HTTP 500 before any model call. The register was re-reading the stored text without stripping the mark. The fix and its regression test are in commit `fix(bank): read stored packets that begin with a UTF-8 BOM`, and the case above passed after it.
+
+**All ten sessions:** 10 of 10 correct. Tokens: 113,167 input and 3,805 output, about $0.13 at list price.
