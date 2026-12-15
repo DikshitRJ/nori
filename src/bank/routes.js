@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { HttpError, json, readJson, readText } from '../http.js';
 import { handleMcp } from '../mcp.js';
 import { bankConnector, bankTools, instruction } from './tools.ts';
+import { filing } from './filing.ts';
 import { analyze } from './analysis.ts';
 import { createBankStore, sha } from './store.ts';
 
@@ -72,6 +73,12 @@ export function bankRoutes({ live, bankPath, launchBank, progress }) {
         store.preview(handle, store.view(handle).report.actions[0].id);
       }
       return json(res, 201, view(handle));
+    }
+    const exportHandle = path.match(/^\/api\/bank\/([a-f0-9-]{36})\/filing\.json$/)?.[1];
+    if (exportHandle && req.method === 'GET') {
+      const result = filing(store.view(exportHandle), live);
+      res.setHeader('content-disposition', 'attachment; filename="nori-' + result.receipt.reportId + '.json"');
+      return json(res, 200, result);
     }
     const match = path.match(/^\/api\/bank\/([a-f0-9-]{36})(\/decision)?$/);
     if (match) {

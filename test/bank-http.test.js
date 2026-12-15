@@ -187,3 +187,29 @@ test('bank case and readback expose the same reconciled exposure without attribu
   assert.equal(conflict.analysis.checks.withheldRows, 2);
   assert.equal(conflict.analysis.flagged.ledgerPaise, 12000000);
 });
+
+test('export is limited to a confirmed filing and omits case handles and untrusted prose', async t => {
+  const { request, sample, decide } = await fixture(t);
+  const packet = await sample('decoy');
+  packet.alertReason = packet.credits[0].displayName = 'synthetic-private-text';
+  for (const decision of ['deny', 'approve']) {
+    const { handle, preview } = await request('/api/bank', packet, 201);
+    const url = '/api/bank/' + handle + '/filing.json';
+    await request(url, undefined, 422);
+    const { receipt } = await decide(handle, { proposalId: preview.proposalId, decision });
+    if (decision === 'deny') {
+      await request(url, undefined, 422);
+      continue;
+    }
+    const result = await request(url);
+    assert.equal(result.mode, 'rehearsal');
+    assert.equal(result.content.status, 'unresolved');
+    assert.equal(result.content.alertDisposition, 'open');
+    assert.equal(result.content.fundsOrigin, 'unverified');
+    assert.equal(result.receipt.reportDigest, createHash('sha256').update(JSON.stringify(result.content)).digest('hex'));
+    assert.deepEqual(result.receipt, receipt);
+    assert.ok(!JSON.stringify(result).includes(handle));
+    assert.ok(!JSON.stringify(result).includes('synthetic-private-text'));
+    assert.deepEqual(await request(url), result);
+  }
+});
