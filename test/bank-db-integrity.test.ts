@@ -109,3 +109,21 @@ test('a storage rollback preserves the original cause and allows retry after rec
   db.exec('DROP TRIGGER fault');
   assert.equal(store.submit(handle, proposalId).applied, true);
 });
+
+test('a bad or reversed clock cannot extend a pending preview', t => {
+  const start = Date.parse('2026-12-01T00:00:00Z');
+  let time = start;
+  const { store, handle } = fixture(t, () => time);
+  const proposal = store.preview(handle, 'missing_owner');
+  for (const unsafe of [NaN, Infinity, start - 1, start + 600000]) {
+    time = unsafe;
+    assert.throws(() => store.submit(handle, proposal.proposalId), /clock|expired/);
+    assert.equal(store.view(handle).receipt.status, 'pending');
+    assert.deepEqual(store.preview(handle, 'missing_owner'), proposal);
+  }
+  time = start + 599999;
+  const filed = store.submit(handle, proposal.proposalId);
+  assert.equal(filed.applied, true);
+  time = start + 700000;
+  assert.deepEqual(store.submit(handle, proposal.proposalId), filed);
+});

@@ -42,6 +42,16 @@ function readObject(value: unknown): Record<string, unknown> {
   throw new ToolError('Unreadable bank record. No decision confirmed.');
 }
 
+const previewLifetimeMs = 10 * 60 * 1000;
+
+function clock(now: () => number) {
+  const value = now();
+  if (!Number.isSafeInteger(value) || !Number.isFinite(new Date(value + previewLifetimeMs).valueOf())) {
+    throw new ToolError('Register clock unavailable.');
+  }
+  return value;
+}
+
 function checkedId(id: unknown): string {
   if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) {
     throw new ToolError('Invalid record identifier.');
@@ -156,7 +166,7 @@ export function createBankStore(path = ':memory:', now = Date.now) {
         if (s.preview.action.id !== actionId) throw new ToolError('A different follow-up is already bound.');
         return s.preview;
       }
-      const proposal = proposalFor(s, action, randomUUID(), new Date(now() + 600000).toISOString());
+      const proposal = proposalFor(s, action, randomUUID(), new Date(clock(now) + previewLifetimeMs).toISOString());
       expectOne(db.prepare('INSERT INTO proposals (handle, preview) VALUES (?, ?)').run(handle, JSON.stringify(proposal)));
       return proposal;
     });
@@ -174,7 +184,10 @@ export function createBankStore(path = ':memory:', now = Date.now) {
       if (!approve) {
         expectOne(db.prepare('UPDATE proposals SET denied = 1 WHERE handle = ? AND denied = 0').run(handle));
       } else {
-        if (now() >= Date.parse(p.expiresAt)) throw new ToolError('Preview expired. No report filed.');
+        const at = clock(now);
+        const deadline = Date.parse(p.expiresAt);
+        if (at < deadline - previewLifetimeMs) throw new ToolError('Register clock precedes the preview.');
+        if (at >= deadline) throw new ToolError('Preview expired. No report filed.');
         const receipt = receiptFor(p, randomUUID(), randomUUID());
         expectOne(db.prepare('INSERT INTO filings VALUES (?, ?, ?, ?)').run(
           handle, proposalId, content(s, p.action, p.status), JSON.stringify(receipt)));
