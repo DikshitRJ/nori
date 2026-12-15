@@ -162,3 +162,28 @@ test('account handovers list only the booking dates backed by a unique owner', (
   assert.equal(a.senders[0].familyPaise, 110);
   assert.deepEqual(a.requests.map(r => r.reason), ['owner_conflict', 'missing_owner', 'missing_relationship']);
 });
+
+test('unused evidence distinguishes wrong targets from past, future and intervening coverage', () => {
+  const evidence: Packet['evidence'] = [
+    owner, link, { ...link, rowId: 'A', recipientPersonId: 'OTHER' },
+    { ...link, rowId: 'B', personId: 'MISSING' }, { ...owner, rowId: 'C', senderId: 'OTHER' },
+    { ...assertion, rowId: 'D', to: '2026-02-15' },
+    { ...link, rowId: 'E', from: '2026-03-01', to: '2026-03-01' },
+    { ...owner, rowId: 'F', from: '2026-02-10', to: '2026-02-12' },
+    { ...span, type: 'assertion', rowId: 'G', transactionId: 'T9', claim: 'Unverified' },
+  ];
+  const credits = [c1, c2, { ...c1, date: span.to, rowId: 'C3', transactionId: 'T3' },
+    { ...c1, transactionId: 'T9', rowId: 'C4', recipientId: 'OTHER' }];
+  const a = run({ evidence, credits });
+  assert.deepEqual(a.coverage.map(c => [c.rowId, c.reason, c.dates, c.sources]), [
+    ['A', 'other_recipient', [], ['A', '/recipientPersonId']],
+    ['B', 'no_owner', [], ['B']],
+    ['C', 'no_sender', [], ['C']],
+    ['D', 'expired', [span.to], ['D', 'C2']],
+    ['E', 'future', [span.from, span.to], ['E', 'C1', 'C3']],
+    ['F', 'between_dates', [span.from, span.to], ['F', 'C1', 'C3']],
+    ['G', 'no_transaction', [], ['G']],
+  ]);
+  assert.equal(JSON.stringify(a.coverage).includes('Unverified'), false);
+  assert.deepEqual(a.coverage, run({ credits, evidence: evidence.toReversed() }).coverage);
+});

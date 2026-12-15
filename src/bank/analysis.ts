@@ -147,6 +147,31 @@ function evidenceRequests(report: Report) {
     || b.paise - a.paise || compare(a.senderId, b.senderId) || compare(a.personId ?? '', b.personId ?? ''));
 }
 
+function unusedCoverage(packet: Packet, report: Report) {
+  const evidence = new Map(packet.evidence.map(e => [e.rowId, e]));
+  return report.unusedEvidenceIds.map(rowId => {
+    const row = evidence.get(rowId);
+    if (!row) throw new Error('Unknown evidence reference.');
+    const { from, to } = row;
+    if (row.type === 'relationship' && row.recipientPersonId !== packet.recipientPersonId) {
+      return { rowId, from, to, reason: 'other_recipient', dates: [], sources: [rowId, '/recipientPersonId'] };
+    }
+    const candidates = report.transfers.filter(t => {
+      if (row.type === 'relationship') return row.personId === t.personId;
+      if (row.type === 'assertion' && row.transactionId) return row.transactionId === t.transactionId;
+      return row.senderId === t.senderId;
+    });
+    const dates = unique(candidates.map(t => t.date));
+    if (dates.some(date => from <= date && date <= to)) throw new Error('Active evidence marked unused.');
+    const noMatch = row.type === 'relationship' ? 'no_owner'
+      : row.type === 'assertion' && row.transactionId ? 'no_transaction' : 'no_sender';
+    const reason = !dates.length ? noMatch
+      : to < dates[0] ? 'expired' : from > dates.at(-1)! ? 'future' : 'between_dates';
+    const sources = unique(candidates.flatMap(t => t.creditIds));
+    return { rowId, from, to, reason, dates, sources: [rowId, ...sources] };
+  });
+}
+
 // Analytics project the validated case report. They never reclassify a transfer.
 export function analyze(packet: Packet, report: Report) {
   const { transfers } = report;
@@ -157,5 +182,5 @@ export function analyze(packet: Packet, report: Report) {
       throw new Error('Alert totals do not reconcile with the ledger.');
     }
   }
-  return { flagged, unflagged, requests: evidenceRequests(report), collisions: nameCollisions(packet, transfers), days: dailyActivity(transfers), senders: senderExposure(report), checks: rowControls(packet, report), flags: flagCoverage(packet, report) };
+  return { flagged, unflagged, coverage: unusedCoverage(packet, report), requests: evidenceRequests(report), collisions: nameCollisions(packet, transfers), days: dailyActivity(transfers), senders: senderExposure(report), checks: rowControls(packet, report), flags: flagCoverage(packet, report) };
 }
