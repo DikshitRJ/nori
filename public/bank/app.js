@@ -64,6 +64,7 @@ function modeLabel(live) {
 
 export function setDraft(c, text, name) {
   c.requestKey = null
+  c.preflight = null
   c.draft = text
   c.name = name
   c.data = null
@@ -221,6 +222,31 @@ function ribbon(c) {
   </div>`
 }
 
+export function validationPanel(result) {
+  if (!result) return ''
+  const findings = result.valid ? result.warnings : [result.error]
+  const title = !result.valid ? 'Correct this draft before review'
+    : findings.length ? 'Valid input with review items' : 'Input checks passed'
+  return html`<div class="validation" role="status">
+    <b>${title}</b>
+    ${findings.map(f=>html`<details ${!result.valid?'open':''}>
+      <summary>${f.code.replaceAll('_',' ')} ${f.line ? '· line '+f.line+(f.column?' column '+f.column:''):''}</summary>
+      <code>${f.pointers.filter(Boolean).join(' · ') || 'Packet'}</code>
+    </details>`)}
+    <small>No case started. No data filed.</small>
+  </div>`
+}
+
+async function checkDraft(c) {
+  return perform(c,'Checking input…',async () => {
+    const bytes = new TextEncoder().encode(c.draft)
+    if (!bytes.length || bytes.length > limit) throw new Error('Choose a packet up to 128 KiB.')
+    const result = await request('/api/bank/preflight',c.draft)
+    if (result.digest !== await sha256(bytes)) throw new Error('The input check did not match this draft.')
+    c.preflight = result
+  })
+}
+
 function intake(c) {
   const draft = parse(c.draft)
   const ready = draft && ['caseId','alertReason','from','to'].every(key=>typeof draft[key] === 'string')
@@ -251,6 +277,8 @@ function intake(c) {
         <span>Drop a JSON file or browse<small>Synthetic input only · 128 KiB max</small></span>
       </button>
       <input type="file" accept=".json,application/json" hidden>
+      ${c.draft ? action('preflight','Check input without starting a case','text') : ''}
+      ${validationPanel(c.preflight)}
       ${c.previous ? action('previous','Return to previous report','text') : ''}
       ${c.requestKey ? html`<small class="warn">Review unconfirmed. Retrying this draft keeps the same request key. Replacing the draft starts a separate case.</small>` : ''}
       ${action('run',c.requestKey?'Retry case '+c.slot:'Run case '+c.slot+'  →','primary run')}
@@ -924,6 +952,7 @@ function setup(c) {
       const {credits,evidence,...header} = data.packet
       open('Case '+c.slot+' · Alert and coverage',recordGrid(header,''))
     }
+    if (act==='preflight') return checkDraft(c)
     if (act==='input') open('Case '+c.slot+' · Submitted packet',html`<pre>${c.draft}</pre>`)
     if (act==='verify') c.el.querySelector('[data-verify]').click()
     if (act==='upload') c.el.querySelector('input[type=file]').click()

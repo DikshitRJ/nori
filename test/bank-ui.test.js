@@ -9,7 +9,7 @@ import {sensitivity} from '../src/bank/sensitivity.ts'
 import {
   lines, lineSummary, consistentUpdate, previewExpired, controls, analysisMenu, scopePanel,
   dayPanel, senderPanel, requestsPanel, coveragePanel, submitDraft, setDraft,
-  fileMatches, transferSelection, impactDetail
+  fileMatches, transferSelection, impactDetail, validationPanel
 } from '../public/bank/app.js'
 
 function sample(name = 'ordinary') {
@@ -316,4 +316,17 @@ test('net zero does not mask opposing attribution changes across two booking dat
   assert.match(markup,/Newly linked · ₹40,000.00. No longer linked · ₹40,000.00/)
   assert.match(markup,/hide a conflict on T4/)
   assert.match(markup,/Family link → Owner missing/)
+})
+
+test('draft validation exposes safe field locations and is cleared on a new draft', () => {
+  const c = { preflight: { valid: false, error: {
+    code: 'invalid_paise', line: 23, column: 4, pointers: ['/credits/1/paise'],
+  } } }
+  const markup = validationPanel(c.preflight).value
+  assert.match(markup, /invalid paise/)
+  assert.match(markup, /line 23 column 4/)
+  assert.match(markup, /credits\/1\/paise/)
+  assert.doesNotMatch(validationPanel({valid:true,warnings:[{code:'<b>',pointers:['<details>']}]}).value, /<b><b>|<code><details>/)
+  setDraft(c, '{}', 'replacement')
+  assert.equal(c.preflight, null)
 })
