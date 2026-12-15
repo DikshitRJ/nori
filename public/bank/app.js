@@ -313,7 +313,7 @@ function extras({packet,report}) {
   </section>`
 }
 
-function controls(c) {
+export function controls(c) {
   const {live,agentUrl,preview,receipt,progress:p,uncertain,handle,digest,instruction} = c.data
   const denied = receipt.status === 'denied' || c.denied || p?.decision === 'deny'
   return html`<section class="block review" tabindex="-1">
@@ -324,9 +324,11 @@ function controls(c) {
     ${receipt.applied ? html`
       <div class="receipt" role="status">
         <b>Receipt confirmed · ${receipt.status}</b>
-        <dl>${['reportId','receiptId','proposalId','digest'].map(key=>html`<div>
+        <dl>${['reportId','receiptId','proposalId','digest','reportDigest'].map(key=>html`<div>
           <dt>${key}</dt><dd>${receipt[key] || 'Unavailable'}</dd></div>`)}</dl>
-      </div>` : denied ? html`<p role="status"><b>Denied.</b> No report filed.</p>` :
+      </div>
+      <a class="export" href="/api/bank/${encodeURIComponent(handle)}/filing.json" download>Export filed report ↓</a>
+      <small>Keep the local evidence file private. Match its input and report digests to the receipt above.</small>` : denied ? html`<p role="status"><b>Denied.</b> No report filed.</p>` :
       c.unknown || p?.decision === 'allow' ? html`<p role="alert">Decision unconfirmed. Refresh to read the receipt before taking further action.</p>` :
       html`
         ${preview ? html`<p>Proposed status · <b>${preview.status}</b></p>

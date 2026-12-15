@@ -84,3 +84,13 @@ test('the bank desk blocks approval at the expiry boundary and keeps completed r
   assert.equal(previewExpired({...snapshot,receipt:{status:'denied'}},end),false)
   assert.equal(previewExpired({...snapshot,receipt:{status:'documented'}},end),false)
 })
+
+import {controls} from '../public/bank/app.js'
+
+test('export is offered only on confirmed mock filings and includes the report digest', () => {
+  const view = receipt => controls({data:{handle:'case',receipt}}).value
+  for (const status of ['pending','denied']) assert.doesNotMatch(view({applied:false,status}),/filing\.json/)
+  const applied = view({applied:true,status:'unresolved',reportDigest:'report-hash'})
+  assert.match(applied,/href="\/api\/bank\/case\/filing.json" download/)
+  assert.match(applied,/report-hash/)
+})
