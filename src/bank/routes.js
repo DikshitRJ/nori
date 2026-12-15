@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { HttpError, json, readJson, readText } from '../http.js';
 import { handleMcp } from '../mcp.js';
 import { bankConnector, bankTools, instruction } from './tools.ts';
+import { analyze } from './analysis.ts';
 import { createBankStore, sha } from './store.ts';
 
 export function registerPath(live) {
@@ -15,7 +16,9 @@ export function bankRoutes({ live, bankPath, launchBank, progress }) {
   const connectors = new Map();
   const sessions = new Map();
   function view(handle) {
-    return { ...store.view(handle), live, instruction, agentUrl: null, ...sessions.get(handle) };
+    const snapshot = store.view(handle);
+    return { ...snapshot, analysis: analyze(snapshot.packet, snapshot.report),
+      live, instruction, agentUrl: null, ...sessions.get(handle) };
   }
   async function refresh(handle) {
     const current = view(handle);

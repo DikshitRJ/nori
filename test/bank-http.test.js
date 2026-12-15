@@ -173,3 +173,17 @@ test('approval files only the exact preview, with identical MCP and HTTP receipt
   assert.deepEqual(readBack, receipt);
   assert.deepEqual((await view(loaded.handle)).receipt, receipt);
 });
+
+test('bank case and readback expose the same reconciled exposure without attributing by name', async t => {
+  const { load, view } = await fixture(t);
+  const { handle, analysis } = await load('decoy');
+  assert.deepEqual((await view(handle)).analysis, analysis);
+  assert.equal(analysis.flagged.ledgerPaise, 16000000);
+  assert.equal(analysis.unflagged.count, 0);
+  assert.equal(analysis.collisions.length, 1);
+  assert.deepEqual(analysis.collisions[0].senderIds, ['AC1', 'AC2']);
+  assert.equal(analysis.requests[0].paise, 4000000);
+  const conflict = await load('conflict');
+  assert.equal(conflict.analysis.checks.withheldRows, 2);
+  assert.equal(conflict.analysis.flagged.ledgerPaise, 12000000);
+});
